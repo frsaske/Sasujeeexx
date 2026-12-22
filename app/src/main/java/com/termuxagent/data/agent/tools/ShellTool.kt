@@ -1,8 +1,10 @@
 package com.termuxagent.data.agent.tools
 
+import com.termuxagent.data.proot.ProotManager
 import com.termuxagent.data.settings.AppSettings
 import com.termuxagent.data.ssh.SshClient
 import com.termuxagent.data.workspace.WorkspaceManager
+import com.termuxagent.ui.AppContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.BufferedReader
@@ -22,7 +24,19 @@ class ShellTool(
     private val settings: AppSettings
 ) : AgentTool {
     override val name = "shell"
-    override val description = """Run a shell command. ${if (settings.sshEnabled && settings.isSshConfigured) "Cloud Linux is ENABLED — commands run on a remote Linux machine via SSH. You have full Linux: apt/yum/apk, Python, Node, Ruby, GCC, Git, curl, wget, etc." else "Runs locally on Android with toybox (ls, cat, grep, sed, awk, find, tar, bc, tr, cut, tee, xargs, etc.)."}
+    private val prootReady: Boolean
+        get() = runCatching { ProotManager.isInstalled(AppContext.get()) }.getOrDefault(false)
+
+    override val description = """Run a shell command. ${
+        when {
+            settings.sshEnabled && settings.isSshConfigured ->
+                "Cloud Linux is ENABLED — commands run on a remote Linux machine via SSH. You have full Linux: apt/yum/apk, Python, Node, Ruby, GCC, Git, curl, wget, etc."
+            prootReady ->
+                "Alpine Linux PRoot is INSTALLED — commands run inside real Alpine Linux with /workspace mounted at /workspace. You have apk, python3, git, curl, bash, etc."
+            else ->
+                "Runs locally on Android with toybox (ls, cat, grep, sed, awk, find, tar, bc, tr, cut, tee, xargs, etc.)."
+        }
+    }
 Returns combined stdout+stderr + exit code. Output truncated to ~20KB."""
     override val parametersSchema = objSchema(
         properties = mapOf(
@@ -83,18 +97,25 @@ Returns combined stdout+stderr + exit code. Output truncated to ~20KB."""
     }
 
     private fun executeLocally(command: String, timeoutMs: Int): ToolResult {
-        val cwd = ws.root
-        val builder = ProcessBuilder("/system/bin/sh", "-c", command)
-            .directory(cwd)
-            .redirectErrorStream(true)
-        builder.environment()["HOME"] = cwd.absolutePath
-        builder.environment()["TERM"] = "xterm-256color"
-        builder.environment()["LANG"] = "en_US.UTF-8"
-        builder.environment()["LC_ALL"] = "en_US.UTF-8"
-        val termuxBin = "/data/data/com.termux/files/usr/bin"
-        if (java.io.File(termuxBin).exists()) {
-            val currentPath = builder.environment()["PATH"] ?: ""
-            builder.environment()["PATH"] = "$termuxBin:$currentPath"
+        val useProot = prootReady
+        val envTag = if (useProot) "proot" else "android"
+        val builder = if (useProot) {
+            ProotManager.buildProcessBuilder(AppContext.get(), command, ".")
+        } else {
+            val cwd = ws.root
+            ProcessBuilder("/system/bin/sh", "-c", command)
+                .directory(cwd)
+                .redirectErrorStream(true).apply {
+                    environment()["HOME"] = cwd.absolutePath
+                    environment()["TERM"] = "xterm-256color"
+                    environment()["LANG"] = "en_US.UTF-8"
+                    environment()["LC_ALL"] = "en_US.UTF-8"
+                    val termuxBin = "/data/data/com.termux/files/usr/bin"
+                    if (java.io.File(termuxBin).exists()) {
+                        val currentPath = environment()["PATH"] ?: ""
+                        environment()["PATH"] = "$termuxBin:$currentPath"
+                    }
+                }
         }
 
         return runCatching {
@@ -119,15 +140,15 @@ Returns combined stdout+stderr + exit code. Output truncated to ~20KB."""
                 proc.destroyForcibly()
                 ToolResult(
                     ok = false,
-                    output = stripAnsi(out.toString()) + "\n[TIMEOUT after ${timeoutMs}ms — process killed] [android]",
-                    meta = mapOf("command" to command, "exit" to "-1", "env" to "android")
+                    output = stripAnsi(out.toString()) + "\n[TIMEOUT after ${timeoutMs}ms — process killed] [$envTag]",
+                    meta = mapOf("command" to command, "exit" to "-1", "env" to envTag)
                 )
             } else {
                 val exit = proc.exitValue()
                 ToolResult(
                     ok = exit == 0,
-                    output = stripAnsi("$out\n[exit code: $exit] [android]".trim()),
-                    meta = mapOf("command" to command, "exit" to exit.toString(), "env" to "android")
+                    output = stripAnsi("$out\n[exit code: $exit] [$envTag]".trim()),
+                    meta = mapOf("command" to command, "exit" to exit.toString(), "env" to envTag)
                 )
             }
         }.getOrElse { e ->

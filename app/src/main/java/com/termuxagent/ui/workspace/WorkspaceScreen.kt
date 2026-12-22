@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
@@ -306,6 +308,19 @@ fun WorkspaceScreen(
                 enabled = !state.importing,
                 onClick = { importLauncher.launch(arrayOf("*/*")) }
             )
+            val indexEntry = remember(state.entries) {
+                state.entries.firstOrNull {
+                    !it.isDirectory && (it.name.equals("index.html", ignoreCase = true) || it.name.equals("index.htm", ignoreCase = true))
+                }
+            }
+            if (indexEntry != null) {
+                ToolbarChip(
+                    icon = Icons.Rounded.PlayArrow,
+                    label = "Play",
+                    tint = AccentGreen,
+                    onClick = { vm.previewEntry(indexEntry) }
+                )
+            }
             ToolbarChip(
                 icon = Icons.Rounded.Refresh,
                 label = "Refresh",
@@ -378,6 +393,7 @@ fun WorkspaceScreen(
                                 if (entry.isDirectory) vm.navigate(entry.path)
                                 else vm.open(entry)
                             },
+                            onPreview = { vm.previewEntry(entry) },
                             onDelete = { deleteEntryTarget = entry },
                             onShare = { shareFile(entry) }
                         )
@@ -390,14 +406,25 @@ fun WorkspaceScreen(
 
     // ── Code Editor Overlay ───────────────────────────────────────────────────
     state.editing?.let { target ->
+        BackHandler(enabled = state.preview == null) { vm.closeEditor() }
         FileEditorSheet(
             target = target,
             saved = state.saved,
             statusMessage = state.statusMessage,
             onClose = { vm.closeEditor() },
             onRefresh = { vm.reloadEditor() },
+            onPreview = { liveContent -> vm.previewContent(target.path, liveContent) },
             onDelete = { deletePathTarget = target.path },
             onSave = { content -> vm.saveContent(target.path, content) }
+        )
+    }
+
+    // ── In-App Code Preview Overlay ───────────────────────────────────────────
+    state.preview?.let { previewTarget ->
+        BackHandler { vm.closePreview() }
+        CodePreviewSheet(
+            target = previewTarget,
+            onClose = { vm.closePreview() }
         )
     }
 
@@ -518,6 +545,7 @@ private fun ToolbarChip(
     icon: ImageVector,
     label: String,
     enabled: Boolean = true,
+    tint: Color = TextPrimary,
     onClick: () -> Unit
 ) {
     Row(
@@ -533,7 +561,7 @@ private fun ToolbarChip(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (enabled) TextPrimary else TextMuted,
+            tint = if (enabled) tint else TextMuted,
             modifier = Modifier.size(15.dp)
         )
         Text(
@@ -576,6 +604,7 @@ private fun StatusBanner(
 private fun EntryRow(
     entry: WorkspaceManager.WorkspaceEntry,
     onClick: () -> Unit,
+    onPreview: () -> Unit,
     onDelete: () -> Unit,
     onShare: () -> Unit
 ) {
@@ -627,6 +656,21 @@ private fun EntryRow(
                         .size(32.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(BgButton)
+                        .clickable(onClick = onPreview),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = "Preview",
+                        tint = AccentGreen,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(BgButton)
                         .clickable(onClick = onShare),
                     contentAlignment = Alignment.Center
                 ) {
@@ -664,6 +708,7 @@ private fun FileEditorSheet(
     statusMessage: String?,
     onClose: () -> Unit,
     onRefresh: () -> Unit,
+    onPreview: (String) -> Unit,
     onDelete: () -> Unit,
     onSave: (String) -> Unit
 ) {
@@ -747,6 +792,12 @@ private fun FileEditorSheet(
             }
 
             if (!isDir) {
+                HeaderIconBtn(
+                    icon = Icons.Rounded.PlayArrow,
+                    contentDescription = "Preview",
+                    tint = AccentGreen,
+                    onClick = { onPreview(content) }
+                )
                 HeaderIconBtn(
                     icon = Icons.Rounded.Refresh,
                     contentDescription = "Refresh",

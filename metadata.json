@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "sasukeX",
+  "description": "Your AI, its own computer, in your pocket.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

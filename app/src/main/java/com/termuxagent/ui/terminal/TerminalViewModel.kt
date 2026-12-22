@@ -3,15 +3,17 @@ package com.termuxagent.ui.terminal
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.termuxagent.data.proot.ProotManager
 import com.termuxagent.data.workspace.WorkspaceManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
 
@@ -28,36 +30,172 @@ data class TerminalUiState(
     val cwd: String = ".",
     val running: Boolean = false,
     val history: List<String> = emptyList(),
-    val historyIndex: Int = -1
+    val historyIndex: Int = -1,
+    val prootInstalled: Boolean = false,
+    val useBasicShell: Boolean = false,
+    val installing: Boolean = false,
+    val includeDevTools: Boolean = true,
+    val installStage: String = "",
+    val installDetail: String = "",
+    val installProgress: Float = 0f,
+    val installError: String? = null,
+    val archLabel: String = "",
+    val installedSizeMb: Long = 0L
 ) {
-    val cwdDisplay: String get() = if (cwd == ".") "workspace" else cwd
+    val cwdDisplay: String
+        get() = if (prootInstalled && !useBasicShell) {
+            if (cwd == ".") "/workspace" else "/workspace/$cwd"
+        } else {
+            if (cwd == ".") "workspace" else cwd
+        }
 }
 
 class TerminalViewModel(private val context: Context) : ViewModel() {
     private val _state = MutableStateFlow(TerminalUiState())
     val state: StateFlow<TerminalUiState> = _state.asStateFlow()
     private var lineId: Long = 0L
+    private var runningProcess: Process? = null
+    private var execJob: Job? = null
 
     init {
-        appendLine(TerminalLine.Kind.Info, "sasukeX terminal — workspace: ${WorkspaceManager.root.absolutePath}")
-        appendLine(TerminalLine.Kind.Info, "Type 'help' for built-in commands. Toybox provides: ls, cat, grep, sed, awk, find, tar, bc, ...")
-        appendLine(TerminalLine.Kind.Info, "")
+        refreshEnvState()
+    }
+
+    private fun refreshEnvState() {
+        val arch = ProotManager.detectArch()
+        val installed = ProotManager.isInstalled(context)
+        val sizeMb = if (installed) ProotManager.installedSizeMb(context) else 0L
+        _state.update {
+            it.copy(
+                prootInstalled = installed,
+                archLabel = "${arch.androidAbi} (${arch.alpineArch})",
+                installedSizeMb = sizeMb
+            )
+        }
+        if (_state.value.lines.isEmpty()) {
+            if (installed) {
+                appendLine(TerminalLine.Kind.Info, "Alpine Linux PRoot ready · /workspace mounted")
+                appendLine(TerminalLine.Kind.Info, "Try: python3 --version, git --version, apk add nodejs")
+                appendLine(TerminalLine.Kind.Info, "")
+            } else {
+                appendLine(TerminalLine.Kind.Info, "sasukeX basic shell — workspace: ${WorkspaceManager.root.absolutePath}")
+                appendLine(TerminalLine.Kind.Info, "Type 'help' for built-in commands.")
+                appendLine(TerminalLine.Kind.Info, "")
+            }
+        }
+    }
+
+    fun setIncludeDevTools(include: Boolean) {
+        _state.update { it.copy(includeDevTools = include) }
+    }
+
+    fun useBasicShellMode() {
+        _state.update { it.copy(useBasicShell = true) }
+    }
+
+    fun showInstallPrompt() {
+        _state.update { it.copy(useBasicShell = false, installError = null) }
+    }
+
+    fun startProotInstall() {
+        if (_state.value.installing) return
+        val devTools = _state.value.includeDevTools
+        _state.update {
+            it.copy(
+                installing = true,
+                installStage = "Starting…",
+                installDetail = "Preparing download",
+                installProgress = 0.02f,
+                installError = null
+            )
+        }
+
+        viewModelScope.launch {
+            val result = ProotManager.install(context, devTools) { prog ->
+                _state.update {
+                    it.copy(
+                        installStage = prog.stage,
+                        installDetail = prog.detail,
+                        installProgress = prog.progress
+                    )
+                }
+            }
+
+            result.onSuccess {
+                val sizeMb = ProotManager.installedSizeMb(context)
+                _state.update {
+                    it.copy(
+                        installing = false,
+                        prootInstalled = true,
+                        useBasicShell = false,
+                        installedSizeMb = sizeMb,
+                        installError = null,
+                        lines = emptyList()
+                    )
+                }
+                appendLine(TerminalLine.Kind.Info, "Alpine Linux 3.20 PRoot installed (${sizeMb} MB)")
+                appendLine(TerminalLine.Kind.Info, "Workspace mounted at /workspace · Run python3, git, pip, apk, bash")
+                appendLine(TerminalLine.Kind.Info, "")
+            }.onFailure { e ->
+                _state.update {
+                    it.copy(
+                        installing = false,
+                        installError = e.message ?: "Installation failed"
+                    )
+                }
+            }
+        }
+    }
+
+    fun uninstallProot() {
+        if (_state.value.running || _state.value.installing) return
+        viewModelScope.launch(Dispatchers.IO) {
+            ProotManager.uninstall(context)
+            _state.update {
+                it.copy(
+                    prootInstalled = false,
+                    installedSizeMb = 0L,
+                    useBasicShell = false,
+                    lines = emptyList()
+                )
+            }
+            appendLine(TerminalLine.Kind.Info, "PRoot environment removed.")
+            appendLine(TerminalLine.Kind.Info, "")
+        }
+    }
+
+    fun stopRunning() {
+        runningProcess?.destroyForcibly()
+        execJob?.cancel()
+        _state.update { it.copy(running = false) }
+        appendLine(TerminalLine.Kind.Error, "^C [stopped]")
+        appendLine(TerminalLine.Kind.Output, "")
+    }
+
+    fun clearOutput() {
+        _state.update { it.copy(lines = emptyList()) }
     }
 
     fun execute(input: String) {
         if (input.isBlank() || _state.value.running) return
         val cmd = input.trim()
-        appendLine(TerminalLine.Kind.Input, "$ ${cmd}")
-        // Add to history
+        val isProot = _state.value.prootInstalled && !_state.value.useBasicShell
+        val promptPrefix = if (isProot) "#" else "$"
+        appendLine(TerminalLine.Kind.Input, "$promptPrefix $cmd")
         _state.update {
             it.copy(history = (it.history + cmd).takeLast(100), historyIndex = -1)
         }
 
-        // Built-in commands
         when {
             cmd == "help" -> {
-                appendLine(TerminalLine.Kind.Output, "Built-in: cd <dir>, pwd, clear, help, env")
-                appendLine(TerminalLine.Kind.Output, "Shell: anything else runs via /system/bin/sh -c '<cmd>' in the workspace.")
+                if (isProot) {
+                    appendLine(TerminalLine.Kind.Output, "Alpine PRoot active (/workspace = your Files tab)")
+                    appendLine(TerminalLine.Kind.Output, "Packages: apk add <pkg>  (python3, nodejs, git, gcc, openjdk17)")
+                    appendLine(TerminalLine.Kind.Output, "Built-in: cd <dir>, pwd, clear, help")
+                } else {
+                    appendLine(TerminalLine.Kind.Output, "Built-in: cd <dir>, pwd, clear, help, env")
+                    appendLine(TerminalLine.Kind.Output, "Shell: runs via /system/bin/sh -c '<cmd>' in workspace.")
+                }
                 appendLine(TerminalLine.Kind.Output, "")
                 return
             }
@@ -66,88 +204,88 @@ class TerminalViewModel(private val context: Context) : ViewModel() {
                 return
             }
             cmd == "pwd" -> {
-                appendLine(TerminalLine.Kind.Output, _state.value.cwd)
+                appendLine(TerminalLine.Kind.Output, _state.value.cwdDisplay)
                 appendLine(TerminalLine.Kind.Output, "")
                 return
             }
-            cmd == "env" -> {
-                appendLine(TerminalLine.Kind.Output, "PATH=${System.getenv("PATH")}")
-                appendLine(TerminalLine.Kind.Output, "HOME=${WorkspaceManager.root.absolutePath}")
-                appendLine(TerminalLine.Kind.Output, "ANDROID_HOME=${System.getenv("ANDROID_HOME") ?: "(unset)"}")
+            cmd == "cd" -> {
+                _state.update { it.copy(cwd = ".") }
                 appendLine(TerminalLine.Kind.Output, "")
                 return
             }
             cmd.startsWith("cd ") -> {
                 val arg = cmd.removePrefix("cd ").trim()
-                val target = if (arg.startsWith("/")) arg else "${_state.value.cwd}/$arg"
-                val resolved = WorkspaceManager.resolve(target)
-                if (resolved.exists() && resolved.isDirectory) {
-                    val rel = resolved.toRelativeString(WorkspaceManager.root)
+                val target = when {
+                    arg == "/workspace" || arg == "~" -> "."
+                    arg.startsWith("/workspace/") -> arg.removePrefix("/workspace/")
+                    arg.startsWith("/") -> arg
+                    else -> "${_state.value.cwd}/$arg"
+                }
+                val resolved = runCatching { WorkspaceManager.resolve(target) }.getOrNull()
+                if (resolved != null && resolved.exists() && resolved.isDirectory) {
+                    val rel = resolved.toRelativeString(WorkspaceManager.root).ifBlank { "." }
                     _state.update { it.copy(cwd = rel) }
                     appendLine(TerminalLine.Kind.Output, "")
                 } else {
-                    appendLine(TerminalLine.Kind.Error, "cd: no such directory: $arg")
+                    appendLine(TerminalLine.Kind.Error, "cd: no such directory in workspace: $arg")
                     appendLine(TerminalLine.Kind.Output, "")
                 }
                 return
             }
         }
 
-        // Real shell
         _state.update { it.copy(running = true) }
-        viewModelScope.launch(Dispatchers.IO) {
-            val cwdPath = WorkspaceManager.resolve(_state.value.cwd).absolutePath
-            val builder = ProcessBuilder("/system/bin/sh", "-c", cmd)
-                .directory(java.io.File(cwdPath))
-                .redirectErrorStream(true)
-            builder.environment()["HOME"] = WorkspaceManager.root.absolutePath
-            builder.environment()["TERM"] = "xterm-256color"
-            builder.environment()["LANG"] = "en_US.UTF-8"
-            builder.environment()["LC_ALL"] = "en_US.UTF-8"
-            // Extend PATH with Termux bin if available (so python/node/etc. work)
-            val termuxBin = "/data/data/com.termux/files/usr/bin"
-            if (java.io.File(termuxBin).exists()) {
-                val currentPath = builder.environment()["PATH"] ?: ""
-                builder.environment()["PATH"] = "$termuxBin:$currentPath"
+        execJob = viewModelScope.launch(Dispatchers.IO) {
+            val builder = if (isProot) {
+                ProotManager.buildProcessBuilder(context, cmd, _state.value.cwd)
+            } else {
+                val cwdPath = WorkspaceManager.resolve(_state.value.cwd).absolutePath
+                ProcessBuilder("/system/bin/sh", "-c", cmd)
+                    .directory(File(cwdPath))
+                    .redirectErrorStream(true).apply {
+                        environment()["HOME"] = WorkspaceManager.root.absolutePath
+                        environment()["TERM"] = "xterm-256color"
+                        environment()["LANG"] = "en_US.UTF-8"
+                        val termuxBin = "/data/data/com.termux/files/usr/bin"
+                        if (File(termuxBin).exists()) {
+                            val currentPath = environment()["PATH"] ?: ""
+                            environment()["PATH"] = "$termuxBin:$currentPath"
+                        }
+                    }
             }
 
             try {
                 val proc = builder.start()
+                runningProcess = proc
                 val reader = BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8))
-                val buf = CharArray(4096)
-                var read: Int
-                val sb = StringBuilder()
-                var total = 0
-                val maxBytes = 50_000
-                while (reader.read(buf).also { read = it } != -1) {
-                    if (total + read > maxBytes) {
-                        sb.append(buf, 0, (maxBytes - total).coerceAtLeast(0))
-                        sb.append("\n…[truncated at $maxBytes chars]")
+                var charsTotal = 0
+                val maxChars = 60_000
+                var line: String?
+                while (reader.readLine().also { line = it } != null) {
+                    val clean = stripAnsi(line ?: "")
+                    charsTotal += clean.length
+                    if (charsTotal > maxChars) {
+                        appendLine(TerminalLine.Kind.Info, "…[output truncated at $maxChars chars]")
                         break
                     }
-                    sb.append(buf, 0, read)
-                    total += read
+                    appendLine(TerminalLine.Kind.Output, clean)
                 }
-                val finished = proc.waitFor(30, TimeUnit.SECONDS)
-                val exit = if (finished) proc.exitValue() else -1
-                // Strip ANSI
-                val clean = sb.toString()
-                    .replace(Regex("\u001B\\[[0-9;]*[ -/]*[@-~]"), "")
-                    .replace("\r", "")
-                if (clean.isNotBlank()) {
-                    appendLine(TerminalLine.Kind.Output, clean.trimEnd())
-                }
+                val finished = proc.waitFor(120, TimeUnit.SECONDS)
                 if (!finished) {
-                    appendLine(TerminalLine.Kind.Error, "[TIMEOUT after 30s — killed]")
                     proc.destroyForcibly()
-                } else if (exit != 0) {
-                    appendLine(TerminalLine.Kind.Error, "[exit code: $exit]")
+                    appendLine(TerminalLine.Kind.Error, "[TIMEOUT after 120s — killed]")
+                } else {
+                    val exit = proc.exitValue()
+                    if (exit != 0) {
+                        appendLine(TerminalLine.Kind.Error, "[exit code: $exit]")
+                    }
                 }
                 appendLine(TerminalLine.Kind.Output, "")
             } catch (e: Exception) {
                 appendLine(TerminalLine.Kind.Error, "Error: ${e.message}")
                 appendLine(TerminalLine.Kind.Output, "")
             } finally {
+                runningProcess = null
                 _state.update { it.copy(running = false) }
             }
         }
@@ -166,9 +304,13 @@ class TerminalViewModel(private val context: Context) : ViewModel() {
         return if (newIndex == -1) "" else s.history[newIndex]
     }
 
+    private fun stripAnsi(s: String): String =
+        s.replace(Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]"), "")
+            .replace("\r", "")
+
     private fun appendLine(kind: TerminalLine.Kind, text: String) {
         _state.update {
-            it.copy(lines = it.lines + TerminalLine(lineId++, kind, text))
+            it.copy(lines = (it.lines + TerminalLine(lineId++, kind, text)).takeLast(1200))
         }
     }
 }

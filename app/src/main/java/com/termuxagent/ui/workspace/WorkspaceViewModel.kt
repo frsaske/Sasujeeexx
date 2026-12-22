@@ -37,11 +37,17 @@ data class WorkspaceUiState(
     val currentPath: String = ".",
     val entries: List<WorkspaceManager.WorkspaceEntry> = emptyList(),
     val editing: EditTarget? = null,
+    val preview: PreviewTarget? = null,
     val error: String? = null,
     val statusMessage: String? = null,
     val saved: Boolean = false,
     val exporting: Boolean = false,
     val importing: Boolean = false
+)
+
+data class PreviewTarget(
+    val path: String,
+    val content: String
 )
 
 sealed class EditTarget {
@@ -131,6 +137,27 @@ class WorkspaceViewModel(private val context: Context) : ViewModel() {
         _state.update { it.copy(editing = null, saved = false) }
     }
 
+    fun previewEntry(entry: WorkspaceManager.WorkspaceEntry) {
+        if (entry.isDirectory) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val text = runCatching {
+                WorkspaceManager.readFile(entry.path, maxBytes = 1_000_000L)
+            }.getOrElse { e ->
+                _state.update { it.copy(error = e.message ?: "Failed to preview file") }
+                return@launch
+            }
+            _state.update { it.copy(preview = PreviewTarget(entry.path, text), error = null) }
+        }
+    }
+
+    fun previewContent(path: String, content: String) {
+        _state.update { it.copy(preview = PreviewTarget(path, content), error = null) }
+    }
+
+    fun closePreview() {
+        _state.update { it.copy(preview = null) }
+    }
+
     fun saveContent(path: String, content: String) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
@@ -155,8 +182,10 @@ class WorkspaceViewModel(private val context: Context) : ViewModel() {
                 .onSuccess {
                     _state.update { st ->
                         val close = st.editing?.path == entry.path
+                        val closePrev = st.preview?.path == entry.path
                         st.copy(
                             editing = if (close) null else st.editing,
+                            preview = if (closePrev) null else st.preview,
                             statusMessage = "Deleted ${entry.name}"
                         )
                     }
@@ -175,6 +204,7 @@ class WorkspaceViewModel(private val context: Context) : ViewModel() {
                     _state.update { st ->
                         st.copy(
                             editing = if (st.editing?.path == path) null else st.editing,
+                            preview = if (st.preview?.path == path) null else st.preview,
                             statusMessage = "Deleted ${path.substringAfterLast('/')}"
                         )
                     }
