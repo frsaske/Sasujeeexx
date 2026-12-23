@@ -75,18 +75,18 @@ import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 
-private val BgCanvas = Color(0xFF0B0D10)
-private val BgBar = Color(0xFF12151B)
-private val BgCard = Color(0xFF141820)
-private val BgButton = Color(0xFF181C24)
-private val BorderSubtle = Color(0xFF232833)
-private val TextPrimary = Color(0xFFF3F4F6)
-private val TextSecondary = Color(0xFF9CA3AF)
-private val TextMuted = Color(0xFF5B6473)
-private val AccentBlue = Color(0xFF60A5FA)
-private val AccentGreen = Color(0xFF34D399)
-private val AccentAmber = Color(0xFFFBBF24)
-private val AccentRed = Color(0xFFF87171)
+private val BgCanvas = Color(0xFF000000)
+private val BgBar = Color(0xFF0A0A0A)
+private val BgCard = Color(0xFF0A0A0A)
+private val BgButton = Color(0xFF161616)
+private val BorderSubtle = Color(0xFF1F1F1F)
+private val TextPrimary = Color(0xFFFFFFFF)
+private val TextSecondary = Color(0xFFA8A8A8)
+private val TextMuted = Color(0xFF707070)
+private val AccentBlue = Color(0xFFFFFFFF)
+private val AccentGreen = Color(0xFFFFFFFF)
+private val AccentAmber = Color(0xFFD4D4D8)
+private val AccentRed = Color(0xFFEF4444)
 
 private enum class PreviewKind {
     HTML, CSS, JS, SVG, MARKDOWN, JAVA, JSON, TEXT
@@ -380,7 +380,7 @@ fun CodePreviewSheet(
                             .clickable { consoleLogs.clear() }
                     )
                 }
-                HorizontalDivider(thickness = 1.dp, color = Color(0xFF1A1F29))
+                HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
                 if (consoleLogs.isEmpty()) {
                     Box(
                         modifier = Modifier
@@ -528,7 +528,7 @@ private fun WebPreviewPane(
             val bg = if (kind == PreviewKind.HTML || (kind == PreviewKind.CSS && siblingIndexHtml != null)) {
                 android.graphics.Color.WHITE
             } else {
-                0xFF0B0D10.toInt()
+                0xFF000000.toInt()
             }
             wv.setBackgroundColor(bg)
             wv.loadDataWithBaseURL(baseUrl, htmlPayload, "text/html", "UTF-8", null)
@@ -581,7 +581,7 @@ private fun buildHtmlPayload(
                 <head>
                   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
                   <style>
-                    body { margin: 0; padding: 20px; font-family: system-ui, -apple-system, sans-serif; background: #0B0D10; color: #F3F4F6; }
+                    body { margin: 0; padding: 20px; font-family: system-ui, -apple-system, sans-serif; background: #000000; color: #F5F5F5; }
                   </style>
                   <style>$content</style>
                 </head>
@@ -623,14 +623,14 @@ private fun buildHtmlPayload(
             <head>
               <meta name="viewport" content="width=device-width, initial-scale=1.0" />
               <style>
-                body { margin: 0; padding: 16px; background: #0B0D10; color: #F3F4F6; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5; }
-                .dom-title { color: #60A5FA; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 8px; }
-                #app, #root { padding: 12px; border: 1px solid #232833; border-radius: 10px; background: #12151B; min-height: 48px; }
+                body { margin: 0; padding: 16px; background: #000000; color: #FFFFFF; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5; }
+                .dom-title { color: #A8A8A8; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 8px; }
+                #app, #root { padding: 12px; border: 1px solid #1F1F1F; border-radius: 10px; background: #0A0A0A; min-height: 48px; }
                 .log-box { margin-top: 14px; }
-                .log-item { padding: 6px 10px; border-radius: 6px; background: #141820; margin-bottom: 6px; white-space: pre-wrap; word-break: break-word; }
-                .log-err { color: #F87171; border-left: 3px solid #F87171; }
-                .log-warn { color: #FBBF24; border-left: 3px solid #FBBF24; }
-                .log-ok { color: #34D399; border-left: 3px solid #34D399; }
+                .log-item { padding: 6px 10px; border-radius: 6px; background: #0A0A0A; border: 1px solid #1F1F1F; margin-bottom: 6px; white-space: pre-wrap; word-break: break-word; }
+                .log-err { color: #EF4444; border-left: 3px solid #EF4444; }
+                .log-warn { color: #D4D4D8; border-left: 3px solid #A8A8A8; }
+                .log-ok { color: #FFFFFF; border-left: 3px solid #FFFFFF; }
               </style>
               <script>
                 (function(){
@@ -682,7 +682,7 @@ private fun buildHtmlPayload(
             <head>
               <meta name="viewport" content="width=device-width, initial-scale=1.0" />
               <style>
-                html, body { margin: 0; height: 100%; background: #0B0D10; display: flex; align-items: center; justify-content: center; }
+                html, body { margin: 0; height: 100%; background: #000000; display: flex; align-items: center; justify-content: center; }
                 svg { max-width: 94vw; max-height: 90vh; }
               </style>
             </head>
@@ -700,16 +700,16 @@ private fun buildHtmlPayload(
             <head>
               <meta name="viewport" content="width=device-width, initial-scale=1.0" />
               <style>
-                body { margin: 0; padding: 18px; background: #0B0D10; color: #E5E7EB; font-family: system-ui, -apple-system, sans-serif; line-height: 1.6; }
-                h1, h2, h3 { color: #F9FAFB; border-bottom: 1px solid #232833; padding-bottom: 6px; }
-                a { color: #60A5FA; }
-                code { background: #181C24; padding: 2px 6px; border-radius: 5px; font-family: ui-monospace, monospace; font-size: 0.9em; }
-                pre { background: #12151B; padding: 12px; border-radius: 8px; border: 1px solid #232833; overflow-x: auto; }
+                body { margin: 0; padding: 18px; background: #000000; color: #E5E5E5; font-family: system-ui, -apple-system, sans-serif; line-height: 1.6; }
+                h1, h2, h3 { color: #FFFFFF; border-bottom: 1px solid #1F1F1F; padding-bottom: 6px; }
+                a { color: #FFFFFF; text-decoration: underline; }
+                code { background: #161616; padding: 2px 6px; border-radius: 5px; font-family: ui-monospace, monospace; font-size: 0.9em; }
+                pre { background: #0A0A0A; padding: 12px; border-radius: 8px; border: 1px solid #1F1F1F; overflow-x: auto; }
                 pre code { background: transparent; padding: 0; }
-                blockquote { border-left: 3px solid #60A5FA; margin: 12px 0; padding: 4px 12px; color: #9CA3AF; }
+                blockquote { border-left: 3px solid #FFFFFF; margin: 12px 0; padding: 4px 12px; color: #A8A8A8; }
                 table { border-collapse: collapse; width: 100%; margin: 12px 0; }
-                th, td { border: 1px solid #232833; padding: 8px 10px; text-align: left; }
-                th { background: #12151B; }
+                th, td { border: 1px solid #1F1F1F; padding: 8px 10px; text-align: left; }
+                th { background: #0A0A0A; }
               </style>
             </head>
             <body>$bodyHtml</body>

@@ -25,8 +25,8 @@ val InkOnPrimary   = Color(0xFF000000)
 val InkSecondary   = Color(0xFFCCCCCC)
 val InkTertiary    = Color(0xFF888888)
 
-// Status colors — used only on icons & small accents
-val StatusSuccess  = Color(0xFF22C55E)
+// Status colors — monochrome by default, red reserved strictly for errors
+val StatusSuccess  = Color(0xFFFFFFFF)
 val StatusError    = Color(0xFFEF4444)
-val StatusWarn     = Color(0xFFF59E0B)
-val StatusInfo     = Color(0xFF3B82F6)
+val StatusWarn     = Color(0xFFA8A8A8)
+val StatusInfo     = Color(0xFFD4D4D8)

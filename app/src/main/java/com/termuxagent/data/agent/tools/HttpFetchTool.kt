@@ -27,15 +27,14 @@ class HttpFetchTool(
 ) : AgentTool {
 
     override val name = "http_fetch"
-    override val description = """Perform an HTTP request to any URL. Returns status code + body (truncated to 16KB).
-Use for: fetching docs, calling REST APIs, downloading text. For binary files, use shell to fetch via a heredoc-curl substitute — note stock Android has no curl, so prefer this tool for any HTTP."""
+    override val description = "HTTP request (GET/POST/PUT/DELETE)."
     override val parametersSchema = objSchema(
         properties = mapOf(
-            "url" to strProp("Absolute URL, e.g. 'https://api.github.com/repos/owner/repo'."),
-            "method" to strProp("HTTP method.", enum = listOf("GET", "POST", "PUT", "DELETE")),
-            "headers" to strProp("Optional JSON object of header name → value, e.g. '{\"Accept\":\"application/json\"}'."),
-            "body" to strProp("Optional request body (string). Sent as-is."),
-            "timeout_ms" to intProp("Per-request timeout in ms.", min = 1000, max = 60_000)
+            "url" to strProp(),
+            "method" to strProp(enum = listOf("GET", "POST", "PUT", "DELETE")),
+            "headers" to strProp(),
+            "body" to strProp(),
+            "timeout_ms" to intProp(min = 1000, max = 60_000)
         ),
         required = listOf("url")
     )
@@ -57,7 +56,6 @@ Use for: fetching docs, calling REST APIs, downloading text. For binary files, u
             .build()
 
         val reqBuilder = Request.Builder().url(url)
-        // Parse headers
         if (!headersRaw.isNullOrBlank()) {
             runCatching {
                 val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
@@ -80,10 +78,10 @@ Use for: fetching docs, calling REST APIs, downloading text. For binary files, u
         runCatching {
             reqTimeoutClient.newCall(reqBuilder.build()).execute().use { resp ->
                 val respBody = resp.body?.string() ?: ""
-                val truncated = if (respBody.length > 16_000) {
-                    respBody.take(16_000) + "\n…[truncated, ${respBody.length} chars total]"
+                val truncated = if (respBody.length > 6_000) {
+                    respBody.take(6_000) + "\n…[truncated, ${respBody.length} chars]"
                 } else respBody
-                val out = "HTTP ${resp.code} ${resp.message}\n\n$truncated"
+                val out = "HTTP ${resp.code}\n$truncated"
                 ToolResult(resp.isSuccessful, out, meta = mapOf("url" to url, "status" to resp.code.toString()))
             }
         }.getOrElse { e ->

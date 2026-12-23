@@ -338,7 +338,7 @@ class WorkspaceViewModel(private val context: Context) : ViewModel() {
         }.ifBlank { "sasukex-workspace" }
 
         val settings = runCatching { SettingsStore.flow(context).first() }.getOrNull() ?: return fallback
-        if (!settings.isConfigured) return fallback
+        if (!settings.hasCustomApi) return fallback
 
         val tree = runCatching { WorkspaceManager.tree(curPath, maxDepth = 2, maxEntries = 60) }.getOrNull()
             ?: return fallback
@@ -351,9 +351,13 @@ class WorkspaceViewModel(private val context: Context) : ViewModel() {
 
         val aiReply = withTimeoutOrNull(5000L) {
             val sb = StringBuilder()
-            val client = OpenAIClient(baseUrl = settings.baseUrl, apiKey = settings.apiKey)
+            val client = OpenAIClient(
+                baseUrl = settings.effectiveBaseUrl,
+                apiKey = settings.effectiveApiKey,
+                sanitizeFreeErrors = settings.isUsingFreeApi
+            )
             val req = ChatRequest(
-                model = settings.model,
+                model = settings.effectiveModel,
                 messages = listOf(
                     ChatMessage(role = "system", content = "You name code projects concisely using only lowercase kebab-case slugs."),
                     ChatMessage(role = "user", content = prompt)

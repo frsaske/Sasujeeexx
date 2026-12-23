@@ -18,39 +18,37 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ClearAll
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,7 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -70,16 +68,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.termuxagent.ui.ViewModelFactories
+import com.termuxagent.ui.theme.InkBlack
+import com.termuxagent.ui.theme.InkBorder
+import com.termuxagent.ui.theme.InkBorderSoft
+import com.termuxagent.ui.theme.InkOnBg
+import com.termuxagent.ui.theme.InkOnPrimary
+import com.termuxagent.ui.theme.InkOnSurface
+import com.termuxagent.ui.theme.InkOnSurfaceD
+import com.termuxagent.ui.theme.InkOnSurfaceV
+import com.termuxagent.ui.theme.InkPrimary
+import com.termuxagent.ui.theme.InkSurface
+import com.termuxagent.ui.theme.InkSurfaceHi
 import com.termuxagent.ui.theme.MonoTextStyle
 import com.termuxagent.ui.theme.StatusError
-import com.termuxagent.ui.theme.StatusSuccess
-
-private val BgCard = Color(0xFF141820)
-private val BgBar = Color(0xFF12151B)
-private val BorderSubtle = Color(0xFF232833)
-private val AccentBlue = Color(0xFF60A5FA)
-private val AccentGreen = Color(0xFF34D399)
-private val AccentRed = Color(0xFFF87171)
 
 @Composable
 fun TerminalScreen(
@@ -100,19 +101,23 @@ fun TerminalScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(InkBlack)
     ) {
         // Top bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(BgBar)
+                .background(InkSurface)
                 .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = InkOnBg
+                )
             }
             Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
                 Row(
@@ -123,18 +128,19 @@ fun TerminalScreen(
                         "Terminal",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = InkOnBg
                     )
                     if (state.prootInstalled && !state.useBasicShell) {
                         Text(
-                            text = "ALPINE PROOT",
+                            text = "ALPINE",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.SemiBold,
-                            color = AccentGreen,
+                            color = InkOnBg,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(5.dp))
-                                .background(AccentGreen.copy(alpha = 0.14f))
+                                .background(InkSurfaceHi)
+                                .border(1.dp, InkBorder, RoundedCornerShape(5.dp))
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     } else if (state.useBasicShell && !state.prootInstalled) {
@@ -142,10 +148,12 @@ fun TerminalScreen(
                             text = "INSTALL LINUX",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
-                            color = AccentBlue,
+                            fontWeight = FontWeight.Medium,
+                            color = InkOnBg,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(5.dp))
-                                .background(AccentBlue.copy(alpha = 0.14f))
+                                .background(InkSurfaceHi)
+                                .border(1.dp, InkBorder, RoundedCornerShape(5.dp))
                                 .clickable { vm.showInstallPrompt() }
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
@@ -154,7 +162,7 @@ fun TerminalScreen(
                 Text(
                     state.cwdDisplay,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = InkOnSurfaceD,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -162,15 +170,19 @@ fun TerminalScreen(
             }
 
             if (state.running) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.size(6.dp))
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = InkPrimary
+                )
+                Spacer(Modifier.size(8.dp))
             }
             if (state.prootInstalled || state.useBasicShell) {
                 IconButton(onClick = { vm.clearOutput() }) {
                     Icon(
                         Icons.Rounded.ClearAll,
                         contentDescription = "Clear terminal",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = InkOnSurfaceV
                     )
                 }
             }
@@ -178,13 +190,13 @@ fun TerminalScreen(
                 IconButton(onClick = { showUninstallDialog = true }) {
                     Icon(
                         Icons.Rounded.DeleteOutline,
-                        contentDescription = "Uninstall Linux",
-                        tint = AccentRed.copy(alpha = 0.85f)
+                        contentDescription = "Remove Linux",
+                        tint = InkOnSurfaceV
                     )
                 }
             }
         }
-        HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
+        HorizontalDivider(thickness = 1.dp, color = InkBorderSoft)
 
         if (!state.prootInstalled && !state.useBasicShell) {
             ProotInstallView(
@@ -194,14 +206,14 @@ fun TerminalScreen(
                 onUseBasicShell = { vm.useBasicShellMode() }
             )
         } else {
-            // Quick command shortcuts when PRoot is active
+            // Minimal monochrome shortcut strip when PRoot is active
             if (state.prootInstalled && !state.useBasicShell) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(BgBar)
+                        .background(InkBlack)
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
@@ -209,17 +221,17 @@ fun TerminalScreen(
                         "git --version",
                         "apk add ",
                         "ls -la",
-                        "uname -a"
+                        "pwd"
                     ).forEach { snippet ->
                         Text(
                             text = snippet.trim(),
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = InkOnSurfaceV,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(BgCard)
-                                .border(1.dp, BorderSubtle, RoundedCornerShape(7.dp))
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(InkSurface)
+                                .border(1.dp, InkBorderSoft, RoundedCornerShape(8.dp))
                                 .clickable {
                                     if (snippet.endsWith(" ")) {
                                         input = snippet
@@ -227,20 +239,25 @@ fun TerminalScreen(
                                         vm.execute(snippet)
                                     }
                                 }
-                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
                 }
-                HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
+                HorizontalDivider(thickness = 1.dp, color = InkBorderSoft)
             }
 
             // Output area
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .background(InkBlack)
+            ) {
                 SelectionContainer {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         items(state.lines, key = { it.id }) { line ->
                             TerminalLineView(line)
@@ -249,96 +266,102 @@ fun TerminalScreen(
                 }
             }
 
-            // Input bar
-            Surface(
+            // Clean monochrome command input bar
+            HorizontalDivider(thickness = 1.dp, color = InkBorderSoft)
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(InkSurface)
                     .navigationBarsPadding()
-                    .imePadding(),
-                color = MaterialTheme.colorScheme.background,
-                tonalElevation = 0.dp
+                    .imePadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(InkBlack)
+                        .border(1.dp, InkBorderSoft, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        if (state.prootInstalled && !state.useBasicShell) "#" else "$",
-                        style = MonoTextStyle.copy(color = AccentGreen, fontSize = 14.sp),
-                        modifier = Modifier.padding(start = 6.dp)
+                        text = if (state.prootInstalled && !state.useBasicShell) "#" else "$",
+                        style = MonoTextStyle.copy(
+                            color = InkOnBg,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     )
-                    OutlinedTextField(
+                    BasicTextField(
                         value = input,
                         onValueChange = { input = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = {
-                            Text(
-                                if (state.prootInstalled && !state.useBasicShell) "python3, git, apk add…" else "Run a command…",
-                                style = MonoTextStyle.copy(
-                                    fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                )
-                            )
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent
-                        ),
-                        textStyle = MonoTextStyle.copy(color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp),
                         singleLine = true,
+                        textStyle = MonoTextStyle.copy(color = InkOnBg, fontSize = 13.sp),
+                        cursorBrush = SolidColor(InkPrimary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = {
                             if (input.isNotBlank() && !state.running) {
                                 vm.execute(input)
                                 input = ""
                             }
-                        })
-                    )
-                    if (state.running) {
-                        IconButton(
-                            onClick = { vm.stopRunning() },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(AccentRed, RoundedCornerShape(50))
-                        ) {
-                            Icon(
-                                Icons.Rounded.Stop,
-                                contentDescription = "Stop",
-                                tint = Color(0xFF0B0D10)
-                            )
-                        }
-                    } else {
-                        IconButton(
-                            onClick = {
-                                if (input.isNotBlank()) {
-                                    vm.execute(input)
-                                    input = ""
-                                }
-                            },
-                            enabled = input.isNotBlank(),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    if (input.isNotBlank()) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surfaceVariant,
-                                    RoundedCornerShape(50)
+                        }),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { inner ->
+                            if (input.isEmpty()) {
+                                Text(
+                                    text = if (state.prootInstalled && !state.useBasicShell) {
+                                        "python3, git, apk add…"
+                                    } else {
+                                        "Enter command…"
+                                    },
+                                    style = MonoTextStyle.copy(color = InkOnSurfaceD, fontSize = 13.sp)
                                 )
-                        ) {
-                            Icon(
-                                Icons.Rounded.PlayArrow,
-                                contentDescription = "Run",
-                                tint = if (input.isNotBlank()) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            }
+                            inner()
                         }
+                    )
+                }
+
+                if (state.running) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(StatusError)
+                            .clickable { vm.stopRunning() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.Stop,
+                            contentDescription = "Stop",
+                            tint = InkOnBg,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                } else {
+                    val canRun = input.isNotBlank()
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(if (canRun) InkPrimary else InkSurfaceHi)
+                            .border(1.dp, if (canRun) InkPrimary else InkBorderSoft, CircleShape)
+                            .clickable(enabled = canRun) {
+                                vm.execute(input)
+                                input = ""
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.PlayArrow,
+                            contentDescription = "Run",
+                            tint = if (canRun) InkOnPrimary else InkOnSurfaceD,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
@@ -348,11 +371,13 @@ fun TerminalScreen(
     if (showUninstallDialog) {
         AlertDialog(
             onDismissRequest = { showUninstallDialog = false },
-            containerColor = BgBar,
-            title = { Text("Remove Alpine PRoot?", fontWeight = FontWeight.SemiBold) },
+            containerColor = InkSurface,
+            titleContentColor = InkOnBg,
+            textContentColor = InkOnSurfaceV,
+            title = { Text("Remove Linux environment?", fontWeight = FontWeight.SemiBold) },
             text = {
                 Text(
-                    "This deletes the downloaded Linux environment (${state.installedSizeMb} MB) from app storage. Your Workspace files stay safe."
+                    "Deletes the Alpine PRoot installation (${state.installedSizeMb} MB). Your Workspace files stay untouched."
                 )
             },
             confirmButton = {
@@ -360,12 +385,12 @@ fun TerminalScreen(
                     showUninstallDialog = false
                     vm.uninstallProot()
                 }) {
-                    Text("Remove", color = AccentRed, fontWeight = FontWeight.SemiBold)
+                    Text("Remove", color = StatusError, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showUninstallDialog = false }) {
-                    Text("Cancel")
+                    Text("Cancel", color = InkOnSurfaceV)
                 }
             }
         )
@@ -379,110 +404,134 @@ private fun ProotInstallView(
     onInstall: () -> Unit,
     onUseBasicShell: () -> Unit
 ) {
-    val downloadSizeLabel = if (state.includeDevTools) "~35 MB total (3.8 MB base + Python/Git)" else "~3.8 MB download"
-    val diskSizeLabel = if (state.includeDevTools) "~95 MB extracted" else "~12 MB extracted"
+    val sizeSummary = if (state.includeDevTools) "~35 MB download · ~95 MB on disk" else "~3.8 MB download · ~12 MB on disk"
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(InkBlack)
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(20.dp),
+            .padding(horizontal = 20.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(
             modifier = Modifier
+                .widthIn(max = 460.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(BgCard)
-                .border(1.dp, BorderSubtle, RoundedCornerShape(16.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(InkSurface)
+                .border(1.dp, InkBorderSoft, RoundedCornerShape(18.dp))
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
+            // Minimal monochrome header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(AccentGreen.copy(alpha = 0.14f))
-                        .border(1.dp, AccentGreen.copy(alpha = 0.3f), RoundedCornerShape(12.dp)),
+                        .background(InkSurfaceHi)
+                        .border(1.dp, InkBorder, RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Terminal,
                         contentDescription = null,
-                        tint = AccentGreen,
-                        modifier = Modifier.size(24.dp)
+                        tint = InkOnBg,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Install Linux Terminal",
+                        text = "Install Terminal",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = InkOnBg
                     )
                     Text(
-                        text = "Alpine Linux 3.20 + PRoot (no root)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "Alpine Linux 3.20 · PRoot · ${state.archLabel}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = InkOnSurfaceV
                     )
                 }
             }
 
+            // Clean 3-row spec block
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF0B0D10))
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(InkBlack)
+                    .border(1.dp, InkBorderSoft, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                InfoSpecRow("Architecture", state.archLabel)
-                InfoSpecRow("Download size", downloadSizeLabel)
-                InfoSpecRow("Storage used", diskSizeLabel)
-                InfoSpecRow("RootFS source", "dl-cdn.alpinelinux.org")
-                InfoSpecRow("PRoot source", "packages.termux.dev")
-                InfoSpecRow("Workspace", "Mounted at /workspace")
+                SpecRow("Size", sizeSummary)
+                SpecRow("Sources", "alpinelinux.org · termux.dev")
+                SpecRow("Workspace", "/workspace")
             }
 
+            // Minimal monochrome option selector
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF10141B))
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (state.includeDevTools) InkSurfaceHi else InkBlack)
+                    .border(
+                        1.dp,
+                        if (state.includeDevTools) InkBorder else InkBorderSoft,
+                        RoundedCornerShape(12.dp)
+                    )
                     .clickable(enabled = !state.installing) { onToggleDevTools(!state.includeDevTools) }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Checkbox(
-                    checked = state.includeDevTools,
-                    onCheckedChange = if (state.installing) null else onToggleDevTools,
-                    colors = CheckboxDefaults.colors(checkedColor = AccentGreen)
-                )
-                Column(modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (state.includeDevTools) InkPrimary else InkBlack)
+                        .border(
+                            1.dp,
+                            if (state.includeDevTools) InkPrimary else InkBorder,
+                            RoundedCornerShape(6.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (state.includeDevTools) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = InkOnPrimary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Include Python 3, pip, Git, Bash & Curl",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Include Python, Git & Tools",
+                        style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = InkOnBg
                     )
                     Text(
-                        text = "Run python3, git clone, pip & apk packages immediately",
+                        text = "python3, pip, git, bash & curl",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontFamily = FontFamily.Monospace,
+                        color = InkOnSurfaceD
                     )
                 }
             }
 
             if (state.installing) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -490,36 +539,44 @@ private fun ProotInstallView(
                         Text(
                             text = state.installStage,
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = AccentBlue
+                            fontWeight = FontWeight.Medium,
+                            color = InkOnBg
                         )
                         if (state.installProgress >= 0f) {
                             Text(
                                 text = "${(state.installProgress * 100).toInt()}%",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = InkOnSurfaceV
                             )
                         }
                     }
                     if (state.installProgress < 0f) {
                         LinearProgressIndicator(
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
-                            color = AccentGreen
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp)),
+                            color = InkPrimary,
+                            trackColor = InkBorderSoft
                         )
                     } else {
                         LinearProgressIndicator(
                             progress = { state.installProgress },
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
-                            color = AccentGreen
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp)),
+                            color = InkPrimary,
+                            trackColor = InkBorderSoft
                         )
                     }
                     Text(
                         text = state.installDetail,
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
+                        color = InkOnSurfaceD,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -530,43 +587,48 @@ private fun ProotInstallView(
                     text = err,
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
-                    color = AccentRed,
+                    color = StatusError,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(AccentRed.copy(alpha = 0.12f))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(StatusError.copy(alpha = 0.1f))
+                        .border(1.dp, StatusError.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
                         .padding(10.dp)
                 )
             }
 
-            Button(
-                onClick = onInstall,
-                enabled = !state.installing,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AccentGreen,
-                    contentColor = Color(0xFF07120D)
-                )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    text = if (state.installing) "Installing…" else "Download & Install",
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            if (!state.installing) {
-                TextButton(
-                    onClick = onUseBasicShell,
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                Button(
+                    onClick = onInstall,
+                    enabled = !state.installing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = InkPrimary,
+                        contentColor = InkOnPrimary,
+                        disabledContainerColor = InkSurfaceHi,
+                        disabledContentColor = InkOnSurfaceD
+                    )
                 ) {
                     Text(
-                        text = "Use basic Android shell without installing",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = if (state.installing) "Installing…" else "Install Terminal",
+                        fontWeight = FontWeight.SemiBold
                     )
+                }
+
+                if (!state.installing) {
+                    TextButton(onClick = onUseBasicShell) {
+                        Text(
+                            text = "Use basic shell",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = InkOnSurfaceD
+                        )
+                    }
                 }
             }
         }
@@ -574,21 +636,22 @@ private fun ProotInstallView(
 }
 
 @Composable
-private fun InfoSpecRow(label: String, value: String) {
+private fun SpecRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = InkOnSurfaceD
         )
         Text(
             text = value,
             style = MaterialTheme.typography.labelSmall,
             fontFamily = FontFamily.Monospace,
-            color = MaterialTheme.colorScheme.onBackground
+            color = InkOnSurfaceV
         )
     }
 }
@@ -596,15 +659,20 @@ private fun InfoSpecRow(label: String, value: String) {
 @Composable
 private fun TerminalLineView(line: TerminalLine) {
     val color = when (line.kind) {
-        TerminalLine.Kind.Input -> AccentGreen
-        TerminalLine.Kind.Output -> MaterialTheme.colorScheme.onSurface
+        TerminalLine.Kind.Input -> InkOnBg
+        TerminalLine.Kind.Output -> InkOnSurface
         TerminalLine.Kind.Error -> StatusError
-        TerminalLine.Kind.Info -> MaterialTheme.colorScheme.onSurfaceVariant
+        TerminalLine.Kind.Info -> InkOnSurfaceD
     }
     val weight = if (line.kind == TerminalLine.Kind.Input) FontWeight.SemiBold else FontWeight.Normal
     Text(
         text = line.text,
-        style = MonoTextStyle.copy(color = color, fontSize = 12.sp, fontWeight = weight),
+        style = MonoTextStyle.copy(
+            color = color,
+            fontSize = 12.5.sp,
+            lineHeight = 19.sp,
+            fontWeight = weight
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 1.dp)

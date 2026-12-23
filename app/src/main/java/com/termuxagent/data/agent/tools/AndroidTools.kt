@@ -149,82 +149,76 @@ class OpenUrlTool : AgentTool {
  */
 class ListInterpretersTool : AgentTool {
     override val name = "list_interpreters"
-    override val description = "Probe the device for available runtimes & interpreters (python3, python, node, ruby, lua, etc.) and report PATH, ANDROID_HOME, and the workspace root. Call this before writing code in any language."
+    override val description = "List available runtimes."
     override val parametersSchema = objSchema(properties = emptyMap())
 
     override suspend fun invoke(args: JsonObject): ToolResult {
-        val probes = listOf(
-            "python3 --version",
-            "python --version",
-            "node --version",
-            "ruby --version",
-            "lua -v",
-            "php --version",
-            "perl --version",
-            "gcc --version",
-            "g++ --version",
-            "make --version",
-            "cmake --version",
-            "git --version",
-            "curl --version",
-            "wget --version",
-            "ssh -V",
-            "rustc --version",
-            "cargo --version",
-            "go version",
-            "java -version",
-            "sh --version",
-            "toybox",
-            "bc --version",
-            "jq --version",
-            "sqlite3 --version"
-        )
+        val ctx = AndroidContext.get()
+        val prootReady = runCatching { com.termuxagent.data.proot.ProotManager.isInstalled(ctx) }.getOrDefault(false)
+        if (prootReady) {
+            val checkCmd = "for b in python3 node git gcc bash curl sqlite3; do command -v \$b >/dev/null 2>&1 && printf '%s ' \$b; done"
+            val found = runCatching {
+                val proc = com.termuxagent.data.proot.ProotManager.buildProcessBuilder(ctx, checkCmd, ".").start()
+                proc.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+                proc.inputStream.bufferedReader().readText().trim()
+            }.getOrDefault("")
+            return ToolResult(true, "proot: ready (/workspace); bins: ${found.ifBlank { "sh apk" }}", meta = mapOf("type" to "env_info"))
+        }
 
-        // Build PATH: system PATH + Termux bin (if installed)
+        val probes = listOf("python3", "python", "node", "git", "curl", "gcc", "sh", "toybox", "sqlite3")
         val termuxBin = "/data/data/com.termux/files/usr/bin"
         val systemPath = System.getenv("PATH") ?: ""
-        val path = if (java.io.File(termuxBin).exists()) "$termuxBin:$systemPath" else systemPath
-
-        val sb = StringBuilder()
-        sb.appendLine("== Environment ==")
-        sb.appendLine("PATH: $path")
-        sb.appendLine("HOME: ${System.getenv("HOME") ?: "(unset)"}")
-        sb.appendLine("ANDROID_HOME: ${System.getenv("ANDROID_HOME") ?: "(unset)"}")
-        sb.appendLine("Termux installed: ${java.io.File(termuxBin).exists()}")
-        sb.appendLine()
-        sb.appendLine("== Available runtimes ==")
-
-        var foundAny = false
-        for (probe in probes) {
-            val bin = probe.substringBefore(' ')
-            // Check with extended PATH
-            val found = runCatching {
+        val path = if (File(termuxBin).exists()) "$termuxBin:$systemPath" else systemPath
+        val bins = probes.filter { bin ->
+            runCatching {
                 val proc = ProcessBuilder("/system/bin/sh", "-c", "export PATH='$path'; command -v $bin 2>/dev/null")
                     .redirectErrorStream(true)
                     .start()
-                proc.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
-                val out = proc.inputStream.bufferedReader().readText().trim()
-                out.isNotBlank()
+                proc.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)
+                proc.inputStream.bufferedReader().readText().trim().isNotBlank()
             }.getOrDefault(false)
-            if (found) {
-                foundAny = true
-                val version = runCatching {
-                    val proc = ProcessBuilder("/system/bin/sh", "-c", "export PATH='$path'; $probe 2>&1")
-                        .redirectErrorStream(true)
-                        .start()
-                    proc.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
-                    proc.inputStream.bufferedReader().readText().trim().take(120)
-                }.getOrDefault("(version unavailable)")
-                sb.appendLine("✓ $bin -> $version")
+        }
+        return ToolResult(
+            true,
+            "android shell; bins: ${bins.joinToString(", ").ifBlank { "sh" }}",
+            meta = mapOf("type" to "env_info")
+        )
+    }
+}
+
+/** Consolidated Android device tool: env, clipboard, share, open_url. */
+class DeviceTool(private val ws: WorkspaceManager) : AgentTool {
+    override val name = "device"
+    override val description = "Device ops: env, clipboard, share, open."
+    override val parametersSchema = objSchema(
+        properties = mapOf(
+            "op" to strProp(enum = listOf("env", "clipboard", "share", "open")),
+            "value" to strProp()
+        ),
+        required = listOf("op")
+    )
+
+    override suspend fun invoke(args: JsonObject): ToolResult {
+        val op = args["op"]?.jsonPrimitive?.content?.lowercase() ?: return ToolResult(false, "Missing 'op'.")
+        val value = args["value"]?.jsonPrimitive?.content.orEmpty()
+        return when (op) {
+            "env" -> ListInterpretersTool().invoke(JsonObject(emptyMap()))
+            "clipboard" -> CopyClipboardTool().invoke(
+                kotlinx.serialization.json.buildJsonObject { put("text", kotlinx.serialization.json.JsonPrimitive(value)) }
+            )
+            "share" -> {
+                val isPath = value.isNotBlank() && runCatching { ws.resolve(value).exists() }.getOrDefault(false)
+                ShareFileTool(ws).invoke(
+                    kotlinx.serialization.json.buildJsonObject {
+                        if (isPath) put("path", kotlinx.serialization.json.JsonPrimitive(value))
+                        else put("text", kotlinx.serialization.json.JsonPrimitive(value))
+                    }
+                )
             }
+            "open" -> OpenUrlTool().invoke(
+                kotlinx.serialization.json.buildJsonObject { put("url", kotlinx.serialization.json.JsonPrimitive(value)) }
+            )
+            else -> ToolResult(false, "Unknown op: $op")
         }
-        if (!foundAny) {
-            sb.appendLine("(no interpreters found beyond toybox)")
-        }
-        sb.appendLine()
-        sb.appendLine("Note: If the Linux Environment is enabled in Settings, you have a full")
-        sb.appendLine("Alpine Linux with apk package manager. Use 'apk add python3 nodejs ruby")
-        sb.appendLine("gcc git curl' to install anything. If it's not enabled, enable it in Settings.")
-        return ToolResult(true, sb.toString(), meta = mapOf("type" to "env_info"))
     }
 }

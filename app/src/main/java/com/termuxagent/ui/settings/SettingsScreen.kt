@@ -1,5 +1,6 @@
 package com.termuxagent.ui.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +63,8 @@ fun SettingsScreen(
     val e = state.editing
     var showModelPicker by remember { mutableStateOf(false) }
 
+    BackHandler(enabled = !showModelPicker) { onBack() }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -76,7 +79,11 @@ fun SettingsScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onBackground
+                )
             }
             Text(
                 "Settings",
@@ -196,7 +203,12 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.error
                             )
                             IconButton(onClick = { vm.retryFetchModels() }) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = "Retry", modifier = Modifier.size(16.dp))
+                                Icon(
+                                    Icons.Rounded.Refresh,
+                                    contentDescription = "Retry",
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
                         }
                     }

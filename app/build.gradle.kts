@@ -11,15 +11,24 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.termuxagent"
+        applicationId = "com.aistudio.sasukex.r8k4vz"
         minSdk = 26
         targetSdk = 34
-        versionCode = 15
-        versionName = "3.4.0"
+        versionCode = 22
+        versionName = "3.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    signingConfigs {
+        create("debugConfig") {
+            storeFile = file("${rootDir}/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
         }
     }
 
@@ -31,15 +40,13 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Sign release with the debug key so the APK installs on devices out-of-the-box
-            // without requiring the user to manage a keystore. This is a debug-signed release
-            // build — fully optimized, but signed with Android's default debug key.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("debugConfig")
         }
         debug {
             isMinifyEnabled = false
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            signingConfig = signingConfigs.getByName("debugConfig")
         }
     }
 

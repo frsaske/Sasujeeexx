@@ -298,11 +298,11 @@ class WebReadTool(
 ) : AgentTool {
 
     override val name = "web_read"
-    override val description = "Fetch a web page URL and return clean readable text (HTML stripped). Use after web_search to read a specific result, or for any URL you need to understand. Returns up to ~12KB of text."
+    override val description = "Read readable text from a URL."
     override val parametersSchema = objSchema(
         properties = mapOf(
-            "url" to strProp("Absolute URL of the page to read."),
-            "max_chars" to intProp("Maximum characters to return.", min = 1000, max = 20_000)
+            "url" to strProp(),
+            "max_chars" to intProp(min = 500, max = 12_000)
         ),
         required = listOf("url")
     )
@@ -310,7 +310,7 @@ class WebReadTool(
     override suspend fun invoke(args: JsonObject): ToolResult = withContext(Dispatchers.IO) {
         val url = args["url"]?.jsonPrimitive?.content
             ?: return@withContext ToolResult(false, "Missing 'url'.")
-        val maxChars = args["max_chars"]?.jsonPrimitive?.content?.toIntOrNull()?.coerceIn(1000, 20_000) ?: 12_000
+        val maxChars = args["max_chars"]?.jsonPrimitive?.content?.toIntOrNull()?.coerceIn(500, 12_000) ?: 6_000
 
         runCatching {
             val req = Request.Builder().url(url)

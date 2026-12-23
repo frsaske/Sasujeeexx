@@ -5,28 +5,33 @@ import com.termuxagent.data.api.ToolCall
 import com.termuxagent.data.api.ToolCallFunction
 
 /**
- * Converts the UI's conversation representation into the wire-format messages
- * the OpenAI-compatible API expects. Tool-call results are attached as 'tool'
- * role messages immediately after the assistant turn that produced them.
- *
- * Streaming/in-flight blocks are emitted too — that way a re-prompt (e.g.
- * after the user clicks Stop) sees the latest committed state.
+ * Converts UI conversation messages into OpenAI wire format with a sliding
+ * history window and automatic compaction of older tool outputs & large args
+ * so multi-turn chats don't re-burn thousands of tokens per message.
  */
 fun List<UiMessage>.toWireFormat(): List<ChatMessage> = buildList {
-    for (msg in this@toWireFormat) {
+    val window = this@toWireFormat.takeLast(12)
+    val recentThreshold = (window.size - 2).coerceAtLeast(0)
+
+    for ((idx, msg) in window.withIndex()) {
+        val isOlderTurn = idx < recentThreshold
         when (msg) {
             is UiMessage.User -> {
                 if (msg.text.isNotBlank()) add(ChatMessage(role = "user", content = msg.text))
             }
             is UiMessage.Assistant -> {
-                // Compose assistant message: text content + tool_calls
                 val textParts = msg.blocks.filterIsInstance<AssistantBlock.Text>().joinToString("") { it.text }
                 val toolCalls = msg.blocks.filterIsInstance<AssistantBlock.ToolCall>()
-                    .filter { it.status != ToolCallStatus.STREAMING } // skip half-streamed calls
+                    .filter { it.status != ToolCallStatus.STREAMING }
                     .map { tc ->
+                        val args = if (isOlderTurn && tc.argsRaw.length > 400) {
+                            tc.argsRaw.take(240) + "…[trimmed]"
+                        } else {
+                            tc.argsRaw
+                        }
                         ToolCall(
                             id = tc.toolCallId,
-                            function = ToolCallFunction(name = tc.name, arguments = tc.argsRaw)
+                            function = ToolCallFunction(name = tc.name, arguments = args)
                         )
                     }
                 add(
@@ -36,14 +41,15 @@ fun List<UiMessage>.toWireFormat(): List<ChatMessage> = buildList {
                         toolCalls = toolCalls.ifEmpty { null }
                     )
                 )
-                // Emit tool result messages in order.
                 for (tc in msg.blocks.filterIsInstance<AssistantBlock.ToolCall>()) {
                     if (tc.status !in setOf(ToolCallStatus.DONE, ToolCallStatus.FAILED)) continue
-                    if (tc.result == null) continue
+                    val raw = tc.result ?: continue
+                    val maxLen = if (isOlderTurn) 220 else 4_000
+                    val trimmed = if (raw.length > maxLen) raw.take(maxLen) + "…[trimmed]" else raw
                     add(
                         ChatMessage(
                             role = "tool",
-                            content = (if (tc.ok != true) "[ERROR] " else "") + tc.result,
+                            content = (if (tc.ok != true) "[ERROR] " else "") + trimmed,
                             toolCallId = tc.toolCallId,
                             name = tc.name
                         )

@@ -1,13 +1,8 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Pure white ">_" terminal prompt — clean e-ink mark -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M30,38 L44,54 L30,70 L37,70 L51,54 L37,38 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M57,66 L81,66 L81,71 L57,71 Z" />
-</vector>
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="66dp"
+        android:height="66dp"
+        android:drawable="@drawable/sasuke_logo"
+        android:gravity="center" />
+</layer-list>

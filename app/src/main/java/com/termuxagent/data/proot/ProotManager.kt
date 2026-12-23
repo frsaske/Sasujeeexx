@@ -67,7 +67,55 @@ object ProotManager {
     fun isInstalled(ctx: Context): Boolean {
         return markerFile(ctx).exists() &&
             prootBinary(ctx).exists() &&
-            File(rootfsDir(ctx), "bin/busybox").exists()
+            File(rootfsDir(ctx), "bin/busybox").exists() &&
+            hasRequiredLibs(ctx)
+    }
+
+    fun hasCoreInstallation(ctx: Context): Boolean {
+        return prootBinary(ctx).exists() && File(rootfsDir(ctx), "bin/busybox").exists()
+    }
+
+    private fun hasRequiredLibs(ctx: Context): Boolean {
+        val lib = libDir(ctx)
+        val hasShmem = File(lib, "libandroid-shmem.so").exists()
+        val hasTalloc = lib.listFiles()?.any { it.name.startsWith("libtalloc.so") } == true
+        return hasShmem && hasTalloc
+    }
+
+    /**
+     * Repairs older installs that are missing runtime .so libs (e.g. libandroid-shmem.so)
+     * without wiping Alpine rootfs or user packages.
+     */
+    suspend fun ensureLibsReady(ctx: Context): Boolean = withContext(Dispatchers.IO) {
+        if (!hasCoreInstallation(ctx)) return@withContext false
+        if (hasRequiredLibs(ctx)) return@withContext true
+        runCatching {
+            val arch = detectArch()
+            val bin = binDir(ctx).apply { mkdirs() }
+            val lib = libDir(ctx).apply { mkdirs() }
+            val cache = File(ctx.cacheDir, "proot_repair").apply {
+                deleteRecursively()
+                mkdirs()
+            }
+            val http = OkHttpClient.Builder()
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(90, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .build()
+            val (repoBase, pkgIndexText) = fetchTermuxPackageIndex(http, arch.termuxArch)
+            val pkgMap = parsePackageIndex(pkgIndexText)
+            val orderedPkgs = resolvePackageOrder(pkgMap, "proot")
+                .filter { it != "proot" || !prootBinary(ctx).exists() }
+            for (pkgName in orderedPkgs) {
+                val rel = pkgMap[pkgName]?.filename ?: continue
+                val debFile = File(cache, "$pkgName.deb")
+                downloadFile(http, "$repoBase/$rel", debFile) {}
+                extractTermuxDeb(debFile, bin, lib)
+            }
+            cache.deleteRecursively()
+            markerFile(ctx).writeText("arch=${arch.alpineArch}\nversion=$ALPINE_VERSION\n")
+            hasRequiredLibs(ctx)
+        }.getOrDefault(false)
     }
 
     fun installedSizeMb(ctx: Context): Long {
@@ -110,40 +158,41 @@ object ProotManager {
                 .followRedirects(true)
                 .build()
 
-            // 1. Fetch Termux Packages index to resolve latest proot & libtalloc .deb URLs
-            onProgress(InstallProgress("Fetching Termux index", "Looking up proot & libtalloc (${arch.termuxArch})…", 0.05f))
+            // 1. Fetch Termux Packages index & recursively resolve proot + all deps (libtalloc, libandroid-shmem, etc.)
+            onProgress(InstallProgress("Fetching Termux index", "Resolving proot dependencies (${arch.termuxArch})…", 0.05f))
             val (repoBase, pkgIndexText) = fetchTermuxPackageIndex(http, arch.termuxArch)
-            val debPaths = parseDebFilenames(pkgIndexText, setOf("proot", "libtalloc"))
-            val prootDebRel = debPaths["proot"] ?: error("Could not find 'proot' package for ${arch.termuxArch}")
-            val tallocDebRel = debPaths["libtalloc"] ?: error("Could not find 'libtalloc' package for ${arch.termuxArch}")
+            val pkgMap = parsePackageIndex(pkgIndexText)
+            val packagesToInstall = resolvePackageOrder(pkgMap, "proot")
+            if ("proot" !in packagesToInstall) error("Could not find 'proot' package for ${arch.termuxArch}")
 
-            // 2. Download & extract libtalloc + proot .deb packages
-            onProgress(InstallProgress("Downloading PRoot", "Downloading libtalloc…", 0.12f))
-            val tallocDeb = File(cache, "libtalloc.deb")
-            downloadFile(http, "$repoBase/$tallocDebRel", tallocDeb) { p ->
-                onProgress(InstallProgress("Downloading PRoot", "Downloading libtalloc (${(p * 100).toInt()}%)…", 0.12f + p * 0.06f))
+            // 2. Download & extract all required Termux .deb packages
+            val span = 0.20f / packagesToInstall.size.coerceAtLeast(1)
+            packagesToInstall.forEachIndexed { idx, pkgName ->
+                val rel = pkgMap[pkgName]?.filename ?: error("Missing .deb filename for $pkgName")
+                val baseProg = 0.10f + idx * span
+                onProgress(InstallProgress("Downloading PRoot", "Downloading $pkgName…", baseProg))
+                val deb = File(cache, "$pkgName.deb")
+                downloadFile(http, "$repoBase/$rel", deb) { p ->
+                    onProgress(InstallProgress("Downloading PRoot", "Downloading $pkgName (${(p * 100).toInt()}%)…", baseProg + p * span))
+                }
+                extractTermuxDeb(deb, bin, lib)
             }
-            extractTermuxDeb(tallocDeb, bin, lib)
-
-            onProgress(InstallProgress("Downloading PRoot", "Downloading proot binary…", 0.18f))
-            val prootDeb = File(cache, "proot.deb")
-            downloadFile(http, "$repoBase/$prootDebRel", prootDeb) { p ->
-                onProgress(InstallProgress("Downloading PRoot", "Downloading proot (${(p * 100).toInt()}%)…", 0.18f + p * 0.10f))
-            }
-            extractTermuxDeb(prootDeb, bin, lib)
 
             if (!prootBinary(ctx).exists()) {
                 error("proot binary missing after .deb extraction")
+            }
+            if (!File(lib, "libandroid-shmem.so").exists()) {
+                error("libandroid-shmem.so missing after .deb extraction")
             }
             prootBinary(ctx).setExecutable(true, false)
             bin.listFiles()?.forEach { it.setExecutable(true, false) }
 
             // 3. Download Alpine Linux Mini RootFS (~3.3 MB)
             val rootfsArchive = File(cache, "alpine-rootfs.tar.gz")
-            onProgress(InstallProgress("Downloading Alpine Linux", "Downloading Alpine $ALPINE_VERSION (${arch.alpineArch})…", 0.30f))
+            onProgress(InstallProgress("Downloading Alpine Linux", "Downloading Alpine $ALPINE_VERSION (${arch.alpineArch})…", 0.32f))
             downloadFile(http, arch.alpineUrl, rootfsArchive) { p ->
                 val pct = (p * 100).toInt()
-                onProgress(InstallProgress("Downloading Alpine Linux", "Downloading rootfs ($pct%)…", 0.30f + p * 0.30f))
+                onProgress(InstallProgress("Downloading Alpine Linux", "Downloading rootfs ($pct%)…", 0.32f + p * 0.28f))
             }
 
             // 4. Extract Alpine RootFS
@@ -162,7 +211,6 @@ object ProotManager {
                     onProgress(InstallProgress("Installing Dev Tools", line.take(72), -1f))
                 }
                 if (!ok) {
-                    // Keep base Alpine installed even if apk fails, but report clearly
                     onProgress(InstallProgress("Base installed (tools skipped)", output.takeLast(120), 1f))
                 }
             }
@@ -276,33 +324,62 @@ object ProotManager {
         throw IllegalStateException("Failed to fetch Termux package index: ${lastErr?.message}", lastErr)
     }
 
-    private fun parseDebFilenames(indexText: String, wanted: Set<String>): Map<String, String> {
-        val result = mutableMapOf<String, String>()
+    private data class DebPkgInfo(val filename: String, val depends: List<String>)
+
+    private fun parsePackageIndex(indexText: String): Map<String, DebPkgInfo> {
+        val result = mutableMapOf<String, DebPkgInfo>()
         var currentPkg: String? = null
         var currentFilename: String? = null
+        var currentDepends: List<String> = emptyList()
+
+        fun flush() {
+            val pkg = currentPkg
+            val fn = currentFilename
+            if (pkg != null && fn != null && !result.containsKey(pkg)) {
+                result[pkg] = DebPkgInfo(fn, currentDepends)
+            }
+            currentPkg = null
+            currentFilename = null
+            currentDepends = emptyList()
+        }
+
         for (rawLine in indexText.lineSequence()) {
             val line = rawLine.trimEnd()
             if (line.isEmpty()) {
-                val pkg = currentPkg
-                val fn = currentFilename
-                if (pkg != null && fn != null && pkg in wanted && !result.containsKey(pkg)) {
-                    result[pkg] = fn
-                }
-                currentPkg = null
-                currentFilename = null
-                if (result.size == wanted.size) break
+                flush()
             } else if (line.startsWith("Package:")) {
                 currentPkg = line.substringAfter("Package:").trim()
             } else if (line.startsWith("Filename:")) {
                 currentFilename = line.substringAfter("Filename:").trim()
+            } else if (line.startsWith("Depends:")) {
+                currentDepends = line.substringAfter("Depends:")
+                    .split(',')
+                    .mapNotNull { dep ->
+                        dep.split('|').firstOrNull()
+                            ?.trim()
+                            ?.substringBefore(' ')
+                            ?.substringBefore('(')
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() }
+                    }
             }
         }
-        val pkg = currentPkg
-        val fn = currentFilename
-        if (pkg != null && fn != null && pkg in wanted && !result.containsKey(pkg)) {
-            result[pkg] = fn
-        }
+        flush()
         return result
+    }
+
+    private fun resolvePackageOrder(pkgMap: Map<String, DebPkgInfo>, rootPkg: String): List<String> {
+        val visited = LinkedHashSet<String>()
+        fun dfs(name: String) {
+            if (!visited.add(name)) return
+            val info = pkgMap[name] ?: return
+            for (dep in info.depends) {
+                if (pkgMap.containsKey(dep)) dfs(dep)
+            }
+        }
+        dfs(rootPkg)
+        // Install dependencies first, root package last
+        return visited.toList().reversed()
     }
 
     private fun downloadFile(
@@ -383,7 +460,16 @@ object ProotManager {
 
         for ((linkFile, targetName) in symlinks) {
             if (linkFile.exists()) linkFile.delete()
-            runCatching { Os.symlink(targetName, linkFile.absolutePath) }
+            val linked = runCatching {
+                Os.symlink(targetName, linkFile.absolutePath)
+                true
+            }.getOrDefault(false)
+            if (!linked) {
+                val targetFile = File(linkFile.parentFile, targetName)
+                if (targetFile.exists()) {
+                    runCatching { targetFile.copyTo(linkFile, overwrite = true) }
+                }
+            }
         }
     }
 

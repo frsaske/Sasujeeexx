@@ -76,9 +76,8 @@ fun ToolCallCard(block: AssistantBlock.ToolCall, modifier: Modifier = Modifier) 
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(14.dp),
+        color = androidx.compose.ui.graphics.Color(0xFF0E0E0E)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(

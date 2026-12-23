@@ -1,6 +1,6 @@
 package com.termuxagent.ui.nav
 
-import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,18 +10,24 @@ import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -35,8 +41,6 @@ import com.termuxagent.ui.settings.SettingsScreen
 import com.termuxagent.ui.terminal.TerminalScreen
 import com.termuxagent.ui.theme.TermuXagentTheme
 import com.termuxagent.ui.workspace.WorkspaceScreen
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.remember
 
 object Routes {
     const val CHAT = "chat"
@@ -60,7 +64,7 @@ private val NAV_ITEMS = listOf(
 
 @Composable
 fun AppRoot() {
-    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val ctx = LocalContext.current.applicationContext
     AppContext.bind(ctx)
 
     val settingsFlow = remember { SettingsStore.flow(ctx) }
@@ -73,84 +77,103 @@ fun AppRoot() {
         val nav = rememberNavController()
         val backStackEntry by nav.currentBackStackEntryAsState()
         val currentRoute = backStackEntry?.destination?.route ?: Routes.CHAT
-        val imeVisible = androidx.compose.foundation.layout.WindowInsets.ime
-            .getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+        val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-        ) {
-            NavHost(
-                navController = nav,
-                startDestination = Routes.CHAT,
-                modifier = Modifier.weight(1f)
-            ) {
-                composable(Routes.CHAT) {
-                    ChatScreen(
-                        onOpenSettings = { nav.navigate(Routes.SETTINGS) },
-                        onOpenWorkspace = { nav.navigate(Routes.WORKSPACE) }
-                    )
+        fun navigateTab(route: String) {
+            nav.navigate(route) {
+                popUpTo(nav.graph.findStartDestination().id) {
+                    saveState = true
                 }
-                composable(Routes.TERMINAL) {
-                    TerminalScreen(onBack = { nav.popBackStack() })
-                }
-                composable(Routes.WORKSPACE) {
-                    WorkspaceScreen(onBack = { nav.popBackStack() })
-                }
-                composable(Routes.SETTINGS) {
-                    SettingsScreen(onBack = { nav.popBackStack() })
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+
+        fun goBackToChat() {
+            val popped = nav.popBackStack(Routes.CHAT, inclusive = false)
+            if (!popped) {
+                nav.navigate(Routes.CHAT) {
+                    popUpTo(nav.graph.findStartDestination().id) {
+                        inclusive = false
+                    }
+                    launchSingleTop = true
                 }
             }
+        }
 
-            // Hide NavigationBar when keyboard is visible — prevents the gap
-            // between composer and keyboard
-            if (!imeVisible) {
-                androidx.compose.material3.HorizontalDivider(
-                    thickness = 1.dp,
-                    color = androidx.compose.ui.graphics.Color(0xFF1A1E26)
-                )
-                NavigationBar(
-                    containerColor = androidx.compose.ui.graphics.Color(0xFF0B0D10),
-                    contentColor = MaterialTheme.colorScheme.onBackground,
-                    tonalElevation = 0.dp
+        BackHandler(enabled = currentRoute != Routes.CHAT) {
+            goBackToChat()
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                NavHost(
+                    navController = nav,
+                    startDestination = Routes.CHAT,
+                    modifier = Modifier.weight(1f)
                 ) {
-                NAV_ITEMS.forEach { item ->
-                    val selected = currentRoute == item.route
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = {
-                            if (!selected) {
-                                nav.navigate(item.route) {
-                                    popUpTo(nav.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
+                    composable(Routes.CHAT) {
+                        ChatScreen(
+                            onOpenSettings = { navigateTab(Routes.SETTINGS) },
+                            onOpenWorkspace = { navigateTab(Routes.WORKSPACE) }
+                        )
+                    }
+                    composable(Routes.TERMINAL) {
+                        TerminalScreen(onBack = { goBackToChat() })
+                    }
+                    composable(Routes.WORKSPACE) {
+                        WorkspaceScreen(onBack = { goBackToChat() })
+                    }
+                    composable(Routes.SETTINGS) {
+                        SettingsScreen(onBack = { goBackToChat() })
+                    }
+                }
+
+                // Hide NavigationBar when keyboard is visible — prevents the gap
+                // between composer and keyboard
+                if (!imeVisible) {
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = Color(0xFF121212)
+                    )
+                    NavigationBar(
+                        containerColor = Color(0xFF000000),
+                        contentColor = MaterialTheme.colorScheme.onBackground,
+                        tonalElevation = 0.dp
+                    ) {
+                        NAV_ITEMS.forEach { item ->
+                            val selected = currentRoute == item.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    if (!selected) navigateTab(item.route)
+                                },
+                                icon = {
+                                    Icon(
+                                        item.icon,
+                                        contentDescription = item.label,
+                                        tint = if (selected) MaterialTheme.colorScheme.onBackground
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        item.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) MaterialTheme.colorScheme.onBackground
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
-                            }
-                        },
-                        icon = {
-                            Icon(
-                                item.icon,
-                                contentDescription = item.label,
-                                tint = if (selected) MaterialTheme.colorScheme.onBackground
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        label = {
-                            Text(
-                                item.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) MaterialTheme.colorScheme.onBackground
-                                else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    )
+                    }
                 }
-                } // end NavigationBar
-            } // end if (!imeVisible)
+            }
         }
     }
 }

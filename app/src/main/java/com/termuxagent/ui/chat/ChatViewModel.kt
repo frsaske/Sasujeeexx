@@ -19,7 +19,10 @@ import com.termuxagent.data.chat.toStored
 import com.termuxagent.data.chat.toUi
 import com.termuxagent.data.chat.toWireFormat
 import com.termuxagent.data.settings.AppSettings
+import com.termuxagent.data.settings.FreeApiConfig
 import com.termuxagent.data.settings.SettingsStore
+import com.termuxagent.data.settings.TokenUsageStats
+import com.termuxagent.data.settings.TokenUsageStore
 import com.termuxagent.data.workspace.WorkspaceManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -40,7 +43,8 @@ data class ChatUiState(
     val showSessionList: Boolean = false,
     val chatTokens: Int = 0,
     val promptTokens: Int = 0,
-    val completionTokens: Int = 0
+    val completionTokens: Int = 0,
+    val tokenUsage: TokenUsageStats = TokenUsageStats()
 )
 
 class ChatViewModel(private val context: Context) : ViewModel() {
@@ -57,6 +61,13 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         viewModelScope.launch {
             SettingsStore.flow(context).collect { s ->
                 _state.update { it.copy(settings = s, needsConfig = !s.isConfigured) }
+            }
+        }
+        // Observe daily & all-time token usage continuously (and refresh date on launch).
+        viewModelScope.launch {
+            TokenUsageStore.ensureDateFresh(context)
+            TokenUsageStore.flow(context).collect { stats ->
+                _state.update { it.copy(tokenUsage = stats) }
             }
         }
         // Load the most recent session (or start fresh).
@@ -94,6 +105,18 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     }
 
     fun reloadSettings() { /* no-op: observed continuously */ }
+
+    fun setFreeTierMode(tierId: String) {
+        viewModelScope.launch {
+            SettingsStore.update(context) { it.copy(freeTierMode = tierId) }
+        }
+    }
+
+    fun refreshUsageDate() {
+        viewModelScope.launch {
+            TokenUsageStore.ensureDateFresh(context)
+        }
+    }
 
     fun toggleSessionList() {
         _state.update { it.copy(showSessionList = !it.showSessionList) }
@@ -219,29 +242,39 @@ class ChatViewModel(private val context: Context) : ViewModel() {
             _state.update { it.copy(error = "Add your API key, base URL, and model in Settings first.") }
             return
         }
-        // Append the user message immediately.
-        val userMsg = UiMessage.User(text = text.trim())
-        // Also append a placeholder assistant message we'll mutate as events arrive.
-        val assistantId = java.util.UUID.randomUUID().toString()
-        val assistantMsg = UiMessage.Assistant(
-            id = assistantId,
-            blocks = emptyList(),
-            isStreaming = true
-        )
-        _state.update { it.copy(messages = it.messages + userMsg + assistantMsg, isRunning = true, error = null) }
-        scheduleAutoSave()
 
-        // Build the agent + run.
-        val settings = current.settings
-        val client = OpenAIClient(baseUrl = settings.baseUrl, apiKey = settings.apiKey)
-        val registry = ToolRegistry(WorkspaceManager, settings)
-        val agent = Agent(settings = settings, registry = registry, client = client)
-        val history = (_state.value.messages.dropLast(2)) // exclude the just-added user+assistant placeholders
-            .toWireFormat()
-
+        val userText = text.trim()
         runJob = viewModelScope.launch {
+            TokenUsageStore.ensureDateFresh(context)
+            val latest = _state.value
+            if (latest.settings.isUsingFreeApi && latest.tokenUsage.isLimitReached) {
+                _state.update { it.copy(error = "Limit reached, add your own API key.") }
+                return@launch
+            }
+
+            // Append the user message immediately.
+            val userMsg = UiMessage.User(text = userText)
+            val assistantId = java.util.UUID.randomUUID().toString()
+            val assistantMsg = UiMessage.Assistant(
+                id = assistantId,
+                blocks = emptyList(),
+                isStreaming = true
+            )
+            _state.update { it.copy(messages = it.messages + userMsg + assistantMsg, isRunning = true, error = null) }
+            scheduleAutoSave()
+
+            val settings = latest.settings
+            val client = OpenAIClient(
+                baseUrl = settings.effectiveBaseUrl,
+                apiKey = settings.effectiveApiKey,
+                sanitizeFreeErrors = settings.isUsingFreeApi
+            )
+            val registry = ToolRegistry(WorkspaceManager, settings)
+            val agent = Agent(settings = settings, registry = registry, client = client)
+            val history = (_state.value.messages.dropLast(2)).toWireFormat()
+
             try {
-                agent.run(history = history, userInput = text.trim()).collect { ev ->
+                agent.run(history = history, userInput = userText).collect { ev ->
                     handleAgentEvent(assistantId, ev)
                     scheduleAutoSave()
                 }
@@ -249,8 +282,9 @@ class ChatViewModel(private val context: Context) : ViewModel() {
                 finalizeAssistant(assistantId, cancelled = true)
                 throw ce
             } catch (t: Throwable) {
-                _state.update { it.copy(error = t.message ?: "Agent failed", isRunning = false) }
-                finalizeAssistant(assistantId, error = t.message)
+                val cleanErr = FreeApiConfig.sanitizeError(t.message, settings.isUsingFreeApi)
+                _state.update { it.copy(error = cleanErr, isRunning = false) }
+                finalizeAssistant(assistantId, error = cleanErr)
             } finally {
                 _state.update { it.copy(isRunning = false) }
                 saveCurrentSession()
@@ -378,13 +412,24 @@ class ChatViewModel(private val context: Context) : ViewModel() {
                         chatTokens = st.chatTokens + ev.totalTokens
                     )
                 }
+                val isFree = _state.value.settings.isUsingFreeApi
+                viewModelScope.launch {
+                    TokenUsageStore.recordUsage(
+                        context = context,
+                        promptTokens = ev.promptTokens,
+                        completionTokens = ev.completionTokens,
+                        totalTokens = ev.totalTokens,
+                        countTowardDailyFree = isFree
+                    )
+                }
             }
             is AgentEvent.Done -> {
                 finalizeAssistant(assistantId)
             }
             is AgentEvent.Error -> {
-                _state.update { it.copy(error = ev.message) }
-                finalizeAssistant(assistantId, error = ev.message)
+                val cleanErr = FreeApiConfig.sanitizeError(ev.message, _state.value.settings.isUsingFreeApi)
+                _state.update { it.copy(error = cleanErr) }
+                finalizeAssistant(assistantId, error = cleanErr)
             }
         }
     }

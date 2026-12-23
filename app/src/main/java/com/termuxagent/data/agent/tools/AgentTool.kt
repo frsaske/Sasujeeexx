@@ -53,25 +53,24 @@ fun objSchema(
     }
 }
 
-fun strProp(desc: String, enum: List<String>? = null): JsonObject = buildJsonObject {
+fun strProp(desc: String? = null, enum: List<String>? = null): JsonObject = buildJsonObject {
     put("type", JsonPrimitive("string"))
-    put("description", JsonPrimitive(desc))
+    if (desc != null) put("description", JsonPrimitive(desc))
     if (enum != null) {
         put("enum", buildJsonArray { enum.forEach { add(JsonPrimitive(it)) } })
     }
 }
 
-fun intProp(desc: String, min: Int? = null, max: Int? = null): JsonObject = buildJsonObject {
+fun intProp(desc: String? = null, min: Int? = null, max: Int? = null): JsonObject = buildJsonObject {
     put("type", JsonPrimitive("integer"))
-    put("description", JsonPrimitive(desc))
+    if (desc != null) put("description", JsonPrimitive(desc))
     min?.let { put("minimum", JsonPrimitive(it)) }
     max?.let { put("maximum", JsonPrimitive(it)) }
 }
 
-fun boolProp(desc: String): JsonObject = buildJsonObject {
+fun boolProp(desc: String? = null): JsonObject = buildJsonObject {
     put("type", JsonPrimitive("boolean"))
-    put("description", JsonPrimitive(desc))
+    if (desc != null) put("description", JsonPrimitive(desc))
 }
 
-fun WorkspaceManager.pathProp(desc: String = "Workspace-relative path. Use '.' for the workspace root.") =
-    strProp(desc)
+fun WorkspaceManager.pathProp(desc: String? = null) = strProp(desc)

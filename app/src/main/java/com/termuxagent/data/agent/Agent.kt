@@ -8,6 +8,7 @@ import com.termuxagent.data.api.ToolCall
 import com.termuxagent.data.api.ToolCallFunction
 import com.termuxagent.data.settings.AppSettings
 import com.termuxagent.data.settings.DEFAULT_SYSTEM_PROMPT
+import com.termuxagent.data.settings.FreeApiConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -82,35 +83,53 @@ class Agent(
 
         val messages = buildList {
             val userPrompt = settings.systemPrompt.ifBlank { DEFAULT_SYSTEM_PROMPT }
+            val tierDirective = if (settings.isUsingFreeApi) "\n\n${settings.freeTier.thinkingDirective}" else ""
             val effectiveSystemPrompt = if (settings.casualMode) {
-                userPrompt
+                "$userPrompt$tierDirective"
             } else {
-                "$userPrompt\n\n$CORE_SYSTEM_PROMPT"
+                "$userPrompt$tierDirective\n\n$CORE_SYSTEM_PROMPT"
             }
             add(ChatMessage(role = "system", content = effectiveSystemPrompt))
             addAll(history)
             add(ChatMessage(role = "user", content = userInput))
         }
-        val toolDefs = registry.toolDefs()
+        val useTools = registry.names().isNotEmpty() && !isTrivialGreeting(userInput, history)
+        val toolDefs = if (useTools) registry.toolDefs() else null
         var iterations = 0
         val maxIter = settings.maxIterations
 
         // Working copy of the conversation we mutate as the loop progresses.
         val convo = messages.toMutableList()
+        var lastIterToolStart = convo.size
 
         try {
             while (iterations < maxIter) {
                 iterations++
                 emit(AgentEvent.Iteration(iterations))
 
+                if (iterations > 2) {
+                    compactOlderInLoopMessages(convo, beforeIndex = lastIterToolStart)
+                }
+
+                val effectiveTemp = if (settings.isUsingFreeApi) {
+                    settings.freeTier.temperature.toDouble()
+                } else {
+                    settings.temperature.toDouble()
+                }
+                val effectiveMaxTokens = when {
+                    settings.fastMode -> 1024
+                    settings.isUsingFreeApi -> settings.freeTier.maxTokens
+                    else -> null
+                }
+
                 val request = ChatRequest(
-                    model = settings.model,
+                    model = settings.effectiveModel,
                     messages = convo.toList(),
-                    temperature = settings.temperature.toDouble(),
+                    temperature = effectiveTemp,
                     stream = true,
                     tools = toolDefs,
-                    toolChoice = "auto",
-                    maxTokens = if (settings.fastMode) 1500 else null
+                    toolChoice = if (toolDefs != null) "auto" else null,
+                    maxTokens = effectiveMaxTokens
                 )
 
                 // Accumulators for the streaming assistant turn.
@@ -132,7 +151,6 @@ class Agent(
                             }
                         }
                         is ChatStreamEvent.ToolCallStart -> {
-                            // We need a stable id; some servers send the id lazily.
                             val id = ev.id.ifBlank { "call_${toolOrder.size}_${System.currentTimeMillis()}" }
                             if (id !in toolCalls) {
                                 toolCalls[id] = ev.name to StringBuilder()
@@ -141,7 +159,6 @@ class Agent(
                             }
                         }
                         is ChatStreamEvent.ToolCallArgs -> {
-                            // Find the right tool call by index in the order list.
                             val id = toolOrder.getOrNull(ev.index) ?: toolOrder.lastOrNull() ?: return@collect
                             toolCalls[id]?.second?.append(ev.argsDelta)
                             emit(AgentEvent.ToolCallArgs(id, toolCalls[id]!!.second.toString()))
@@ -153,16 +170,13 @@ class Agent(
                             finishReason = ev.finishReason ?: finishReason
                         }
                         is ChatStreamEvent.Error -> {
-                            // collect's lambda is crossinline — can't return@flow here.
-                            // Capture the error and break out after collect completes.
                             streamError = ev.message
                         }
                     }
                 }
 
-                // If the stream errored, surface it and stop the loop.
                 streamError?.let {
-                    emit(AgentEvent.Error(it))
+                    emit(AgentEvent.Error(FreeApiConfig.sanitizeError(it, settings.isUsingFreeApi)))
                     return@flow
                 }
 
@@ -177,7 +191,6 @@ class Agent(
                     emit(AgentEvent.TokenUsage(estIn, estOut, estIn + estOut, isEstimated = true))
                 }
 
-                // Build the assistant message for the conversation.
                 val assistantMsg = ChatMessage(
                     role = "assistant",
                     content = textBuf.toString().ifBlank { null },
@@ -191,13 +204,12 @@ class Agent(
                 )
                 convo.add(assistantMsg)
 
-                // If the model didn't call any tools, we're done.
                 if (toolOrder.isEmpty()) {
                     emit(AgentEvent.Done(finishReason ?: "stop", iterations))
                     return@flow
                 }
 
-                // Execute each tool call, emit results, append tool messages.
+                lastIterToolStart = convo.size
                 for (id in toolOrder) {
                     val (name, argsBuf) = toolCalls[id]!!
                     val argsRaw = argsBuf.toString()
@@ -215,22 +227,49 @@ class Agent(
                     convo.add(
                         ChatMessage(
                             role = "tool",
-                            content = result.toMessage().take(20_000),
+                            content = result.toMessage().take(5_000),
                             toolCallId = id,
                             name = name
                         )
                     )
                 }
-                // Loop continues — model will see the tool results and decide next step.
             }
 
-            // Hit iteration cap.
             emit(AgentEvent.Done("max_iterations ($maxIter)", iterations))
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            emit(AgentEvent.Error(t.message ?: t::class.simpleName ?: "unknown error"))
+            emit(AgentEvent.Error(FreeApiConfig.sanitizeError(t.message ?: t::class.simpleName, settings.isUsingFreeApi)))
         }
+    }
+
+    private fun compactOlderInLoopMessages(convo: MutableList<ChatMessage>, beforeIndex: Int) {
+        val limit = beforeIndex.coerceAtMost(convo.size)
+        for (i in 0 until limit) {
+            val m = convo[i]
+            if (m.role == "tool" && (m.content?.length ?: 0) > 320) {
+                convo[i] = m.copy(content = m.content!!.take(320) + "…[trimmed]")
+            } else if (m.role == "assistant" && m.toolCalls != null) {
+                val compactedCalls = m.toolCalls.map { tc ->
+                    if (tc.function.arguments.length > 500) {
+                        tc.copy(function = tc.function.copy(arguments = compactArgsJson(tc.function.arguments)))
+                    } else tc
+                }
+                convo[i] = m.copy(toolCalls = compactedCalls)
+            }
+        }
+    }
+
+    private fun compactArgsJson(raw: String): String {
+        val obj = parseArgs(raw)
+        val path = (obj["path"] as? JsonPrimitive)?.content
+        return if (path != null) """{"path":"$path","omitted":true}""" else raw.take(300)
+    }
+
+    private fun isTrivialGreeting(userInput: String, history: List<ChatMessage>): Boolean {
+        if (history.size > 4) return false
+        val cleaned = userInput.trim().lowercase().trimEnd('!', '.', '?')
+        return cleaned in TRIVIAL_GREETINGS
     }
 
     private fun parseArgs(raw: String): JsonObject {
@@ -241,12 +280,13 @@ class Agent(
     }
 
     companion object {
-        private val CORE_SYSTEM_PROMPT = """
-            System & Tool Rules:
-            - Workspace is persistent phone storage; use read_file, write_file, edit_file, list_dir, tree, and grep to build and inspect code.
-            - Use shell (Android toybox or Termux tools on PATH) to run commands and debug errors yourself.
-            - Use web_search (DuckDuckGo) and web_read when fresh docs or facts are needed.
-            - Loop: brief plan -> call tools -> verify output -> concise summary. Never ask the user to run or fix what you can do.
-        """.trimIndent()
+        private val TRIVIAL_GREETINGS = setOf(
+            "hi", "hii", "hello", "helo", "hey", "yo", "yoo", "sup",
+            "ok", "okay", "k", "thanks", "thank you", "thx", "ty",
+            "bye", "gm", "gn", "good morning", "good night", "cool", "nice"
+        )
+
+        private const val CORE_SYSTEM_PROMPT =
+            "Tools: write_file, edit_file, read_file, files, shell, web, device. Batch parallel calls; be concise; don't re-read files just written."
     }
 }

@@ -14,14 +14,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -59,9 +56,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -71,6 +68,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -89,18 +89,17 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val BgCanvas = Color(0xFF0B0D10)
-private val BgBar = Color(0xFF12151B)
-private val BgGutter = Color(0xFF0E1116)
-private val BgButton = Color(0xFF181C24)
-private val BorderSubtle = Color(0xFF232833)
-private val TextPrimary = Color(0xFFF3F4F6)
-private val TextSecondary = Color(0xFF9CA3AF)
-private val TextMuted = Color(0xFF5B6473)
-private val AccentBlue = Color(0xFF60A5FA)
-private val AccentGreen = Color(0xFF34D399)
-private val AccentAmber = Color(0xFFFBBF24)
-private val AccentRed = Color(0xFFF87171)
+private val BgCanvas = Color(0xFF000000)
+private val BgBar = Color(0xFF0A0A0A)
+private val BgGutter = Color(0xFF060606)
+private val BgSurface = Color(0xFF141414)
+private val BorderSubtle = Color(0xFF1F1F1F)
+private val DividerHairline = Color(0xFF151515)
+private val TextPrimary = Color(0xFFFFFFFF)
+private val TextSecondary = Color(0xFFA8A8A8)
+private val TextMuted = Color(0xFF6B6B6B)
+private val AccentWhite = Color(0xFFFFFFFF)
+private val AccentError = Color(0xFFEF4444)
 
 private fun guessMime(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
     "txt", "md", "log" -> "text/plain"
@@ -116,20 +115,6 @@ private fun guessMime(name: String): String = when (name.substringAfterLast('.',
     "zip" -> "application/zip"
     "gz", "tgz" -> "application/gzip"
     else -> "application/octet-stream"
-}
-
-private fun fileBadgeColor(name: String, isDir: Boolean): Color {
-    if (isDir) return AccentAmber
-    return when (name.substringAfterLast('.', "").lowercase()) {
-        "kt", "kts", "java" -> Color(0xFFA78BFA)
-        "py" -> AccentBlue
-        "js", "jsx", "ts", "tsx" -> AccentAmber
-        "sh", "bash" -> AccentGreen
-        "json", "yaml", "yml", "xml", "toml" -> Color(0xFF2DD4BF)
-        "html", "css" -> Color(0xFFFB7185)
-        "md", "txt" -> TextSecondary
-        else -> TextPrimary
-    }
 }
 
 private fun languageLabel(path: String): String = when (path.substringAfterLast('.', "").lowercase()) {
@@ -154,6 +139,35 @@ private fun languageLabel(path: String): String = when (path.substringAfterLast(
     else -> path.substringAfterLast('.', "TEXT").uppercase(Locale.US)
 }
 
+private fun countLines(text: String): Int {
+    if (text.isEmpty()) return 1
+    var count = 1
+    for (i in 0 until text.length) {
+        if (text[i] == '\n') count++
+    }
+    return count
+}
+
+private fun utf8ByteLength(text: String): Long {
+    var bytes = 0L
+    var i = 0
+    val len = text.length
+    while (i < len) {
+        val c = text[i].code
+        when {
+            c <= 0x7F -> bytes += 1L
+            c <= 0x7FF -> bytes += 2L
+            c in 0xD800..0xDBFF && i + 1 < len -> {
+                bytes += 4L
+                i++
+            }
+            else -> bytes += 3L
+        }
+        i++
+    }
+    return bytes
+}
+
 @Composable
 fun WorkspaceScreen(
     onBack: () -> Unit,
@@ -164,6 +178,7 @@ fun WorkspaceScreen(
     var deleteEntryTarget by remember { mutableStateOf<WorkspaceManager.WorkspaceEntry?>(null) }
     var deletePathTarget by remember { mutableStateOf<String?>(null) }
     val ctx = LocalContext.current
+    val dateFormatter = remember { SimpleDateFormat("MMM d · HH:mm", Locale.getDefault()) }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -204,7 +219,7 @@ fun WorkspaceScreen(
                 .fillMaxWidth()
                 .background(BgBar)
                 .statusBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             HeaderIconBtn(
@@ -215,7 +230,7 @@ fun WorkspaceScreen(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 10.dp)
+                    .padding(horizontal = 8.dp)
             ) {
                 Text(
                     text = "Workspace",
@@ -234,11 +249,11 @@ fun WorkspaceScreen(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            // Top-right Export ZIP button
             Row(
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(BgButton)
+                    .background(BgSurface)
                     .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
                     .clickable(enabled = !state.exporting) { vm.exportZip() }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -249,7 +264,7 @@ fun WorkspaceScreen(
                     CircularProgressIndicator(
                         modifier = Modifier.size(14.dp),
                         strokeWidth = 2.dp,
-                        color = AccentBlue
+                        color = AccentWhite
                     )
                     Text(
                         text = "Exporting…",
@@ -261,8 +276,8 @@ fun WorkspaceScreen(
                     Icon(
                         imageVector = Icons.Rounded.Download,
                         contentDescription = "Export ZIP",
-                        tint = AccentBlue,
-                        modifier = Modifier.size(16.dp)
+                        tint = AccentWhite,
+                        modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = "Export",
@@ -275,11 +290,11 @@ fun WorkspaceScreen(
         }
         HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
 
-        // ── Secondary Action Toolbar ──────────────────────────────────────────
+        // ── Action Toolbar ────────────────────────────────────────────────────
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(BgBar)
+                .background(BgCanvas)
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -317,7 +332,7 @@ fun WorkspaceScreen(
                 ToolbarChip(
                     icon = Icons.Rounded.PlayArrow,
                     label = "Play",
-                    tint = AccentGreen,
+                    tint = AccentWhite,
                     onClick = { vm.previewEntry(indexEntry) }
                 )
             }
@@ -333,14 +348,14 @@ fun WorkspaceScreen(
         state.error?.let { err ->
             StatusBanner(
                 text = err,
-                accent = AccentRed,
+                accent = AccentError,
                 onDismiss = { vm.clearError() }
             )
         }
         state.statusMessage?.let { msg ->
             StatusBanner(
                 text = msg,
-                accent = AccentGreen,
+                accent = TextPrimary,
                 onDismiss = { vm.clearStatus() }
             )
         }
@@ -364,7 +379,7 @@ fun WorkspaceScreen(
                         Icons.Rounded.Folder,
                         contentDescription = null,
                         tint = TextMuted,
-                        modifier = Modifier.size(52.dp)
+                        modifier = Modifier.size(44.dp)
                     )
                     Spacer(Modifier.size(12.dp))
                     Text(
@@ -384,11 +399,20 @@ fun WorkspaceScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = 4.dp)
+                    contentPadding = PaddingValues(vertical = 2.dp)
                 ) {
-                    items(state.entries, key = { it.path }) { entry ->
+                    items(
+                        items = state.entries,
+                        key = { it.path },
+                        contentType = { if (it.isDirectory) "dir" else "file" }
+                    ) { entry ->
+                        val subtitle = remember(entry.lastModified, entry.size, entry.isDirectory) {
+                            val sizePart = if (entry.isDirectory) "folder" else formatBytes(entry.size)
+                            "$sizePart · ${dateFormatter.format(Date(entry.lastModified))}"
+                        }
                         EntryRow(
                             entry = entry,
+                            subtitle = subtitle,
                             onClick = {
                                 if (entry.isDirectory) vm.navigate(entry.path)
                                 else vm.open(entry)
@@ -397,7 +421,7 @@ fun WorkspaceScreen(
                             onDelete = { deleteEntryTarget = entry },
                             onShare = { shareFile(entry) }
                         )
-                        HorizontalDivider(thickness = 1.dp, color = Color(0xFF151820))
+                        HorizontalDivider(thickness = 1.dp, color = DividerHairline)
                     }
                 }
             }
@@ -457,7 +481,7 @@ fun WorkspaceScreen(
                         deleteEntryTarget = null
                     }
                 ) {
-                    Text("Delete", color = AccentRed, fontWeight = FontWeight.SemiBold)
+                    Text("Delete", color = AccentError, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -484,7 +508,7 @@ fun WorkspaceScreen(
                         deletePathTarget = null
                     }
                 ) {
-                    Text("Delete", color = AccentRed, fontWeight = FontWeight.SemiBold)
+                    Text("Delete", color = AccentError, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -522,20 +546,12 @@ private fun HeaderIconBtn(
     tint: Color = TextPrimary,
     onClick: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(BgButton)
-            .border(1.dp, BorderSubtle, RoundedCornerShape(9.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
+    IconButton(onClick = onClick) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(20.dp)
         )
     }
 }
@@ -545,13 +561,14 @@ private fun ToolbarChip(
     icon: ImageVector,
     label: String,
     enabled: Boolean = true,
-    tint: Color = TextPrimary,
+    tint: Color = TextSecondary,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(8.dp))
-            .background(BgButton)
+            .background(BgSurface)
             .border(1.dp, BorderSubtle, RoundedCornerShape(8.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
@@ -562,7 +579,7 @@ private fun ToolbarChip(
             imageVector = icon,
             contentDescription = label,
             tint = if (enabled) tint else TextMuted,
-            modifier = Modifier.size(15.dp)
+            modifier = Modifier.size(14.dp)
         )
         Text(
             text = label,
@@ -581,8 +598,8 @@ private fun StatusBanner(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(accent.copy(alpha = 0.12f))
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .background(BgBar)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -594,86 +611,65 @@ private fun StatusBanner(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
-        IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+        IconButton(onClick = onDismiss) {
             Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = accent, modifier = Modifier.size(16.dp))
         }
     }
+    HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
 }
 
 @Composable
 private fun EntryRow(
     entry: WorkspaceManager.WorkspaceEntry,
+    subtitle: String,
     onClick: () -> Unit,
     onPreview: () -> Unit,
     onDelete: () -> Unit,
     onShare: () -> Unit
 ) {
-    val accent = fileBadgeColor(entry.name, entry.isDirectory)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(accent.copy(alpha = 0.12f))
-                .border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(8.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = if (entry.isDirectory) Icons.Rounded.Folder else Icons.Rounded.Description,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-        Spacer(Modifier.size(12.dp))
+        Icon(
+            imageVector = if (entry.isDirectory) Icons.Rounded.Folder else Icons.Rounded.Description,
+            contentDescription = null,
+            tint = if (entry.isDirectory) TextPrimary else TextSecondary,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.size(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = entry.name,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
+                fontWeight = if (entry.isDirectory) FontWeight.SemiBold else FontWeight.Normal,
                 color = TextPrimary,
                 fontFamily = FontFamily.Monospace,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            val sub = if (entry.isDirectory) "folder" else formatBytes(entry.size)
             Text(
-                text = "$sub · ${SimpleDateFormat("MMM d HH:mm", Locale.getDefault()).format(Date(entry.lastModified))}",
+                text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = TextMuted
+                color = TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             if (!entry.isDirectory) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(BgButton)
-                        .clickable(onClick = onPreview),
-                    contentAlignment = Alignment.Center
-                ) {
+                IconButton(onClick = onPreview) {
                     Icon(
                         Icons.Rounded.PlayArrow,
                         contentDescription = "Preview",
-                        tint = AccentGreen,
-                        modifier = Modifier.size(17.dp)
+                        tint = AccentWhite,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(BgButton)
-                        .clickable(onClick = onShare),
-                    contentAlignment = Alignment.Center
-                ) {
+                IconButton(onClick = onShare) {
                     Icon(
                         Icons.Rounded.Share,
                         contentDescription = "Share",
@@ -682,18 +678,11 @@ private fun EntryRow(
                     )
                 }
             }
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(BgButton)
-                    .clickable(onClick = onDelete),
-                contentAlignment = Alignment.Center
-            ) {
+            IconButton(onClick = onDelete) {
                 Icon(
                     Icons.Rounded.Delete,
                     contentDescription = "Delete",
-                    tint = AccentRed.copy(alpha = 0.85f),
+                    tint = TextMuted,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -723,11 +712,17 @@ private fun FileEditorSheet(
     val verticalScroll = rememberScrollState()
     val horizontalScroll = rememberScrollState()
 
-    val lines = remember(content) { content.split('\n') }
-    val lineCount = lines.size.coerceAtLeast(1)
+    val lineCount = remember(content) { countLines(content) }
+    val byteCount = remember(content) { utf8ByteLength(content) }
     val gutterDigits = lineCount.toString().length.coerceAtLeast(2)
+    val gutterWidth = (gutterDigits * 9 + 22).dp
     val gutterNumbers = remember(lineCount) {
-        (1..lineCount).joinToString("\n")
+        buildString(lineCount * (gutterDigits + 1)) {
+            for (i in 1..lineCount) {
+                if (i > 1) append('\n')
+                append(i)
+            }
+        }
     }
 
     val codeTextStyle = MaterialTheme.typography.bodySmall.copy(
@@ -743,22 +738,25 @@ private fun FileEditorSheet(
             .background(BgCanvas)
             .imePadding()
     ) {
-        // ── Editor Top Bar (with proper statusBarsPadding) ────────────────────
+        // ── Editor Top Bar ────────────────────────────────────────────────────
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(BgBar)
                 .statusBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             HeaderIconBtn(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 contentDescription = "Back",
                 onClick = onClose
             )
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp)
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -775,9 +773,9 @@ private fun FileEditorSheet(
                     if (isDirty) {
                         Box(
                             modifier = Modifier
-                                .size(7.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(AccentAmber)
+                                .size(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(AccentWhite)
                         )
                     }
                 }
@@ -795,7 +793,7 @@ private fun FileEditorSheet(
                 HeaderIconBtn(
                     icon = Icons.Rounded.PlayArrow,
                     contentDescription = "Preview",
-                    tint = AccentGreen,
+                    tint = AccentWhite,
                     onClick = { onPreview(content) }
                 )
                 HeaderIconBtn(
@@ -807,16 +805,18 @@ private fun FileEditorSheet(
                 HeaderIconBtn(
                     icon = Icons.Rounded.Delete,
                     contentDescription = "Delete",
-                    tint = AccentRed,
+                    tint = AccentError,
                     onClick = onDelete
                 )
                 Row(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .padding(end = 6.dp)
                         .clip(RoundedCornerShape(9.dp))
-                        .background(if (isDirty) AccentBlue else BgButton)
+                        .background(if (isDirty) AccentWhite else BgSurface)
                         .border(
                             1.dp,
-                            if (isDirty) AccentBlue else BorderSubtle,
+                            if (isDirty) AccentWhite else BorderSubtle,
                             RoundedCornerShape(9.dp)
                         )
                         .clickable { onSave(content) }
@@ -827,21 +827,21 @@ private fun FileEditorSheet(
                     Icon(
                         imageVector = if (!isDirty && saved) Icons.Rounded.Check else Icons.Rounded.Save,
                         contentDescription = "Save",
-                        tint = if (isDirty) Color(0xFF08101A) else AccentGreen,
+                        tint = if (isDirty) BgCanvas else TextPrimary,
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = if (isDirty) "Save" else if (saved) "Saved" else "Save",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isDirty) Color(0xFF08101A) else TextPrimary
+                        color = if (isDirty) BgCanvas else TextPrimary
                     )
                 }
             }
         }
         HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
 
-        // ── Code Canvas (ZERO border, Line-Number Gutter + BasicTextField) ────
+        // ── Code Canvas (ZERO border, drawBehind Gutter + BasicTextField) ─────
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -852,42 +852,47 @@ private fun FileEditorSheet(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(verticalScroll)
-                    .height(IntrinsicSize.Min)
+                    .then(
+                        if (!isDir) {
+                            Modifier.drawBehind {
+                                val gw = gutterWidth.toPx()
+                                drawRect(
+                                    color = BgGutter,
+                                    topLeft = Offset.Zero,
+                                    size = Size(gw, size.height)
+                                )
+                                drawLine(
+                                    color = BorderSubtle,
+                                    start = Offset(gw, 0f),
+                                    end = Offset(gw, size.height),
+                                    strokeWidth = 1.dp.toPx()
+                                )
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 if (!isDir) {
-                    // Line number gutter
-                    Box(
+                    Text(
+                        text = gutterNumbers,
+                        style = codeTextStyle.copy(
+                            color = TextMuted,
+                            textAlign = TextAlign.End
+                        ),
                         modifier = Modifier
-                            .fillMaxHeight()
-                            .background(BgGutter)
+                            .width(gutterWidth)
                             .padding(horizontal = 10.dp, vertical = 14.dp)
-                    ) {
-                        Text(
-                            text = gutterNumbers,
-                            style = codeTextStyle.copy(
-                                color = TextMuted,
-                                textAlign = TextAlign.End
-                            ),
-                            modifier = Modifier.width((gutterDigits * 9 + 6).dp)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .fillMaxHeight()
-                            .background(Color(0xFF1B2029))
                     )
                 }
 
                 val codeModifier = if (wordWrap || isDir) {
                     Modifier
                         .weight(1f)
-                        .fillMaxHeight()
                         .padding(horizontal = 14.dp, vertical = 14.dp)
                 } else {
                     Modifier
                         .weight(1f)
-                        .fillMaxHeight()
                         .horizontalScroll(horizontalScroll)
                         .padding(horizontal = 14.dp, vertical = 14.dp)
                 }
@@ -903,7 +908,7 @@ private fun FileEditorSheet(
                         value = content,
                         onValueChange = { content = it },
                         textStyle = codeTextStyle,
-                        cursorBrush = SolidColor(AccentBlue),
+                        cursorBrush = SolidColor(AccentWhite),
                         modifier = codeModifier.fillMaxWidth(),
                         decorationBox = { innerTextField ->
                             if (content.isEmpty()) {
@@ -935,10 +940,10 @@ private fun FileEditorSheet(
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
-                color = AccentBlue
+                color = AccentWhite
             )
             Text(
-                text = "$lineCount ln · ${formatBytes(content.toByteArray().size.toLong())}",
+                text = "$lineCount ln · ${formatBytes(byteCount)}",
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = FontFamily.Monospace,
                 color = TextSecondary,
@@ -948,7 +953,7 @@ private fun FileEditorSheet(
                 Text(
                     text = statusMessage,
                     style = MaterialTheme.typography.labelSmall,
-                    color = AccentGreen,
+                    color = AccentWhite,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -956,9 +961,10 @@ private fun FileEditorSheet(
             if (!isDir) {
                 Row(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(6.dp))
-                        .background(if (wordWrap) AccentBlue.copy(alpha = 0.18f) else BgButton)
-                        .border(1.dp, if (wordWrap) AccentBlue.copy(alpha = 0.45f) else BorderSubtle, RoundedCornerShape(6.dp))
+                        .background(if (wordWrap) AccentWhite.copy(alpha = 0.14f) else BgSurface)
+                        .border(1.dp, if (wordWrap) AccentWhite.copy(alpha = 0.45f) else BorderSubtle, RoundedCornerShape(6.dp))
                         .clickable { wordWrap = !wordWrap }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -967,19 +973,20 @@ private fun FileEditorSheet(
                     Icon(
                         Icons.Rounded.WrapText,
                         contentDescription = "Word wrap",
-                        tint = if (wordWrap) AccentBlue else TextSecondary,
+                        tint = if (wordWrap) AccentWhite else TextSecondary,
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
                         "Wrap",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (wordWrap) AccentBlue else TextSecondary
+                        color = if (wordWrap) AccentWhite else TextSecondary
                     )
                 }
                 Row(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(6.dp))
-                        .background(BgButton)
+                        .background(BgSurface)
                         .border(1.dp, BorderSubtle, RoundedCornerShape(6.dp))
                         .clickable {
                             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -993,13 +1000,13 @@ private fun FileEditorSheet(
                     Icon(
                         if (copiedFeedback) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                         contentDescription = "Copy",
-                        tint = if (copiedFeedback) AccentGreen else TextSecondary,
+                        tint = if (copiedFeedback) AccentWhite else TextSecondary,
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
                         if (copiedFeedback) "Copied" else "Copy",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (copiedFeedback) AccentGreen else TextSecondary
+                        color = if (copiedFeedback) AccentWhite else TextSecondary
                     )
                 }
             }
@@ -1033,7 +1040,7 @@ private fun NameDialog(
             TextButton(
                 enabled = name.isNotBlank(),
                 onClick = { onConfirm(name.trim()) }
-            ) { Text("Create", color = AccentBlue, fontWeight = FontWeight.SemiBold) }
+            ) { Text("Create", color = AccentWhite, fontWeight = FontWeight.SemiBold) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }

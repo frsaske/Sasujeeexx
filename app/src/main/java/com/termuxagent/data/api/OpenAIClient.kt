@@ -48,7 +48,8 @@ sealed class ChatStreamEvent {
 class OpenAIClient(
     private val baseUrl: String,
     private val apiKey: String,
-    private val client: OkHttpClient = defaultClient()
+    private val client: OkHttpClient = defaultClient(),
+    private val sanitizeFreeErrors: Boolean = false
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -74,7 +75,9 @@ class OpenAIClient(
         val factory = EventSources.createFactory(client)
         val es = factory.newEventSource(req, object : EventSourceListener() {
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
-                if (data == "[DONE]") {
+                val trimmed = data.trim()
+                if (trimmed.isEmpty()) return
+                if (trimmed == "[DONE]") {
                     trySend(ChatStreamEvent.Done(finishReason = "stop"))
                     return
                 }
@@ -106,7 +109,8 @@ class OpenAIClient(
                         }
                     }
                 }.onFailure { e ->
-                    trySend(ChatStreamEvent.Error("Failed to parse SSE data: ${e.message}", e))
+                    val errText = if (sanitizeFreeErrors) "Unable to connect" else "Failed to parse SSE data: ${e.message}"
+                    trySend(ChatStreamEvent.Error(errText, e))
                 }
             }
 
@@ -115,14 +119,18 @@ class OpenAIClient(
             }
 
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
-                val code = response?.code
-                val msg = buildString {
-                    append("HTTP ")
-                    append(code ?: "n/a")
-                    if (code != null && code in 400..599) {
-                        try { append(": ").append(response.body?.string()?.take(800)) } catch (_: Exception) {}
-                    } else {
-                        append(": ").append(t?.message ?: "network error")
+                val msg = if (sanitizeFreeErrors) {
+                    "Unable to connect"
+                } else {
+                    val code = response?.code
+                    buildString {
+                        append("HTTP ")
+                        append(code ?: "n/a")
+                        if (code != null && code in 400..599) {
+                            try { append(": ").append(response.body?.string()?.take(800)) } catch (_: Exception) {}
+                        } else {
+                            append(": ").append(t?.message ?: "network error")
+                        }
                     }
                 }
                 trySend(ChatStreamEvent.Error(msg, t))

@@ -43,13 +43,21 @@ data class AppSettings(
     val toolAndroid: Boolean = true,
     val toolSsh: Boolean = true,
     val casualMode: Boolean = false,
-    val fastMode: Boolean = false
+    val fastMode: Boolean = false,
+    val freeTierMode: String = FreeModelTier.LITE.id
 ) {
-    val isConfigured: Boolean get() = apiKey.isNotBlank() && baseUrl.isNotBlank() && model.isNotBlank()
+    val isUsingFreeApi: Boolean get() = apiKey.isBlank()
+    val hasCustomApi: Boolean get() = apiKey.isNotBlank() && baseUrl.isNotBlank() && model.isNotBlank()
+    val isConfigured: Boolean get() = isUsingFreeApi || hasCustomApi
+    val freeTier: FreeModelTier get() = FreeApiConfig.tierFromId(freeTierMode)
+    val effectiveApiKey: String get() = if (isUsingFreeApi) FreeApiConfig.API_KEY else apiKey
+    val effectiveBaseUrl: String get() = if (isUsingFreeApi) FreeApiConfig.BASE_URL else baseUrl
+    val effectiveModel: String get() = if (isUsingFreeApi) FreeApiConfig.MODEL_ID else model
+    val displayModelName: String get() = if (isUsingFreeApi) freeTier.displayName else model
     val isSshConfigured: Boolean get() = sshHost.isNotBlank() && sshUser.isNotBlank() && (sshPassword.isNotBlank() || sshPrivateKey.isNotBlank())
 }
 
-const val DEFAULT_SYSTEM_PROMPT = "You are agent sasuke, an AI agent on mobile."
+const val DEFAULT_SYSTEM_PROMPT = "You are agent Sasuke."
 
 object SettingsStore {
     private val KEY_API_KEY = stringPreferencesKey("api_key")
@@ -81,13 +89,16 @@ object SettingsStore {
     private val KEY_TOOL_SSH = booleanPreferencesKey("tool_ssh")
     private val KEY_CASUAL_MODE = booleanPreferencesKey("casual_mode")
     private val KEY_FAST_MODE = booleanPreferencesKey("fast_mode")
+    private val KEY_FREE_TIER_MODE = stringPreferencesKey("free_tier_mode")
 
     fun flow(context: Context): Flow<AppSettings> = context.settingsDataStore.data.map { p ->
         AppSettings(
             apiKey = p[KEY_API_KEY] ?: "",
             baseUrl = p[KEY_BASE_URL]?.takeIf { it.isNotBlank() } ?: "https://api.openai.com/v1",
             model = p[KEY_MODEL]?.takeIf { it.isNotBlank() } ?: "gpt-4o-mini",
-            systemPrompt = p[KEY_SYSTEM_PROMPT] ?: DEFAULT_SYSTEM_PROMPT,
+            systemPrompt = p[KEY_SYSTEM_PROMPT].let {
+                if (it.isNullOrBlank() || it.startsWith("You are sasuke, a coding and terminal agent")) DEFAULT_SYSTEM_PROMPT else it
+            },
             maxIterations = p[KEY_MAX_ITER]?.takeIf { it in 1..100 } ?: 25,
             temperature = p[KEY_TEMP]?.toFloatOrNull()?.takeIf { it in 0f..2f } ?: 0.3f,
             themeMode = runCatching { ThemeMode.valueOf(p[KEY_THEME] ?: "System") }.getOrDefault(ThemeMode.System),
@@ -111,7 +122,8 @@ object SettingsStore {
             toolAndroid = p[KEY_TOOL_ANDROID] ?: true,
             toolSsh = p[KEY_TOOL_SSH] ?: true,
             casualMode = p[KEY_CASUAL_MODE] ?: false,
-            fastMode = p[KEY_FAST_MODE] ?: false
+            fastMode = p[KEY_FAST_MODE] ?: false,
+            freeTierMode = p[KEY_FREE_TIER_MODE] ?: FreeModelTier.LITE.id
         )
     }
 
@@ -121,7 +133,9 @@ object SettingsStore {
                 apiKey = p[KEY_API_KEY] ?: "",
                 baseUrl = p[KEY_BASE_URL] ?: "https://api.openai.com/v1",
                 model = p[KEY_MODEL] ?: "gpt-4o-mini",
-                systemPrompt = p[KEY_SYSTEM_PROMPT] ?: DEFAULT_SYSTEM_PROMPT,
+                systemPrompt = p[KEY_SYSTEM_PROMPT].let {
+                    if (it.isNullOrBlank() || it.startsWith("You are sasuke, a coding and terminal agent")) DEFAULT_SYSTEM_PROMPT else it
+                },
                 maxIterations = p[KEY_MAX_ITER] ?: 25,
                 temperature = p[KEY_TEMP]?.toFloatOrNull() ?: 0.3f,
                 themeMode = runCatching { ThemeMode.valueOf(p[KEY_THEME] ?: "System") }.getOrDefault(ThemeMode.System),
@@ -145,7 +159,8 @@ object SettingsStore {
                 toolAndroid = p[KEY_TOOL_ANDROID] ?: true,
                 toolSsh = p[KEY_TOOL_SSH] ?: true,
                 casualMode = p[KEY_CASUAL_MODE] ?: false,
-                fastMode = p[KEY_FAST_MODE] ?: false
+                fastMode = p[KEY_FAST_MODE] ?: false,
+                freeTierMode = p[KEY_FREE_TIER_MODE] ?: FreeModelTier.LITE.id
             )
             val next = transform(current)
             p[KEY_API_KEY] = next.apiKey.trim()
@@ -176,6 +191,7 @@ object SettingsStore {
             p[KEY_TOOL_SSH] = next.toolSsh
             p[KEY_CASUAL_MODE] = next.casualMode
             p[KEY_FAST_MODE] = next.fastMode
+            p[KEY_FREE_TIER_MODE] = next.freeTierMode
         }
     }
 }

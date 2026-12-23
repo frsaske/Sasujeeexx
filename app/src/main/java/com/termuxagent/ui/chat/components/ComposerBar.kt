@@ -57,10 +57,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 
-private val BarBg = Color(0xFF0B0D10)
-private val InputBg = Color(0xFF13171F)
-private val BorderIdle = Color(0xFF232833)
-private val BorderActive = Color(0xFF60A5FA)
+private val BarBg = Color(0xFF000000)
+private val InputBg = Color(0xFF121212)
+private val CursorWhite = Color(0xFFFFFFFF)
 
 @Composable
 fun ComposerBar(
@@ -72,22 +71,6 @@ fun ComposerBar(
     var text by remember { mutableStateOf("") }
     val canSend = text.isNotBlank() && !isRunning
 
-    val infinite = rememberInfiniteTransition(label = "composerPulse")
-    val borderAlpha by infinite.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.9f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "borderAlpha"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (isRunning) BorderActive.copy(alpha = borderAlpha) else BorderIdle,
-        animationSpec = tween(250),
-        label = "borderColor"
-    )
-
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -95,62 +78,58 @@ fun ComposerBar(
         color = BarBg,
         tonalElevation = 0.dp
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(thickness = 1.dp, color = Color(0xFF1A1E26))
-            Row(
-                verticalAlignment = Alignment.Bottom,
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            TextField(
+                value = text,
+                onValueChange = { text = it },
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 46.dp, max = 150.dp)
-                        .border(1.dp, borderColor, RoundedCornerShape(22.dp)),
-                    placeholder = {
-                        Text(
-                            if (isRunning) "sasuke is working…" else "Message sasuke…",
-                            color = Color(0xFF6B7280)
-                        )
-                    },
-                    shape = RoundedCornerShape(22.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = InputBg,
-                        unfocusedContainerColor = InputBg,
-                        disabledContainerColor = InputBg,
-                        focusedTextColor = Color(0xFFF3F4F6),
-                        unfocusedTextColor = Color(0xFFF3F4F6),
-                        cursorColor = BorderActive,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent
-                    ),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                    keyboardActions = KeyboardActions(onAny = {
-                        if (!isRunning && text.isNotBlank()) {
-                            onSend(text)
-                            text = ""
-                        }
-                    }),
-                    maxLines = 5
-                )
+                    .weight(1f)
+                    .heightIn(min = 46.dp, max = 150.dp),
+                placeholder = {
+                    Text(
+                        if (isRunning) "sasuke is working…" else "Message sasuke…",
+                        color = Color(0xFF707070)
+                    )
+                },
+                shape = RoundedCornerShape(24.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = InputBg,
+                    unfocusedContainerColor = InputBg,
+                    disabledContainerColor = InputBg,
+                    focusedTextColor = Color(0xFFFFFFFF),
+                    unfocusedTextColor = Color(0xFFFFFFFF),
+                    cursorColor = CursorWhite,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent
+                ),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                keyboardActions = KeyboardActions(onAny = {
+                    if (!isRunning && text.isNotBlank()) {
+                        onSend(text)
+                        text = ""
+                    }
+                }),
+                maxLines = 5
+            )
 
-                ActionButton(
-                    isRunning = isRunning,
-                    canSend = canSend,
-                    onSendClick = {
-                        if (text.isNotBlank()) {
-                            onSend(text)
-                            text = ""
-                        }
-                    },
-                    onStopClick = onStop
-                )
-            }
+            ActionButton(
+                isRunning = isRunning,
+                canSend = canSend,
+                onSendClick = {
+                    if (text.isNotBlank()) {
+                        onSend(text)
+                        text = ""
+                    }
+                },
+                onStopClick = onStop
+            )
         }
     }
 }
@@ -168,7 +147,7 @@ private fun ActionButton(
         label = "btnScale"
     )
     val sendBg by animateColorAsState(
-        targetValue = if (canSend) Color(0xFFF3F4F6) else Color(0xFF181C24),
+        targetValue = if (canSend) Color(0xFFFFFFFF) else Color(0xFF1A1A1A),
         animationSpec = tween(180),
         label = "sendBg"
     )
@@ -195,18 +174,13 @@ private fun ActionButton(
                         .size(46.dp)
                         .clip(CircleShape)
                         .background(sendBg)
-                        .border(
-                            1.dp,
-                            if (canSend) Color.Transparent else BorderIdle,
-                            CircleShape
-                        )
                         .clickable(enabled = canSend, onClick = onSendClick),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ArrowUpward,
                         contentDescription = "Send",
-                        tint = if (canSend) Color(0xFF0B0D10) else Color(0xFF5B6473),
+                        tint = if (canSend) Color(0xFF000000) else Color(0xFF6B6B6B),
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -241,7 +215,7 @@ private fun WorkingProgressStopButton(onClick: () -> Unit) {
         modifier = Modifier
             .size(46.dp)
             .clip(CircleShape)
-            .background(Color(0xFF141820))
+            .background(Color(0xFF121212))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -249,7 +223,7 @@ private fun WorkingProgressStopButton(onClick: () -> Unit) {
             val strokePx = 2.6.dp.toPx()
             // Subtle track
             drawArc(
-                color = Color(0xFF232A38),
+                color = Color(0xFF262626),
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -257,7 +231,7 @@ private fun WorkingProgressStopButton(onClick: () -> Unit) {
             )
             // Rotating active processing arc
             drawArc(
-                color = Color(0xFF60A5FA),
+                color = Color(0xFFFFFFFF),
                 startAngle = angle,
                 sweepAngle = sweep,
                 useCenter = false,
@@ -267,7 +241,7 @@ private fun WorkingProgressStopButton(onClick: () -> Unit) {
         Icon(
             imageVector = Icons.Rounded.Stop,
             contentDescription = "Stop",
-            tint = Color(0xFFF87171),
+            tint = Color(0xFFEF4444),
             modifier = Modifier.size(16.dp)
         )
     }

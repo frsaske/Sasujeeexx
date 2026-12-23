@@ -59,6 +59,14 @@ class TerminalViewModel(private val context: Context) : ViewModel() {
 
     init {
         refreshEnvState()
+        if (!ProotManager.isInstalled(context) && ProotManager.hasCoreInstallation(context)) {
+            viewModelScope.launch {
+                if (ProotManager.ensureLibsReady(context)) {
+                    _state.update { it.copy(lines = emptyList()) }
+                    refreshEnvState()
+                }
+            }
+        }
     }
 
     private fun refreshEnvState() {
@@ -304,9 +312,10 @@ class TerminalViewModel(private val context: Context) : ViewModel() {
         return if (newIndex == -1) "" else s.history[newIndex]
     }
 
-    private fun stripAnsi(s: String): String =
-        s.replace(Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]"), "")
-            .replace("\r", "")
+    private fun stripAnsi(s: String): String {
+        val noAnsi = s.replace(Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]"), "")
+        return if ('\r' in noAnsi) noAnsi.substringAfterLast('\r') else noAnsi
+    }
 
     private fun appendLine(kind: TerminalLine.Kind, text: String) {
         _state.update {
